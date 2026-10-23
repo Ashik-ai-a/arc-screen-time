@@ -14,6 +14,7 @@ private data class ExportFile(
     val goals: List<Goal>,
     val activityLogs: List<ActivityLog>,
     val reflections: List<Reflection>,
+    val shortVideoSwipes: List<Swipe> = emptyList(),
 )
 
 object DataExport {
@@ -27,6 +28,7 @@ object DataExport {
             goals = db.growth().allGoals(),
             activityLogs = db.growth().allLogs(),
             reflections = db.growth().allReflections(),
+            shortVideoSwipes = db.swipes().all(),
         )
         out.bufferedWriter().use { it.write(json.encodeToString(ExportFile.serializer(), file)) }
     }

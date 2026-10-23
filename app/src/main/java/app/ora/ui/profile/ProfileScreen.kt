@@ -29,6 +29,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import app.ora.data.Settings
 import app.ora.data.ThemeMode
 import app.ora.tracking.LiveSessionService
 import app.ora.tracking.Notifications
+import app.ora.tracking.ShortVideo
 import app.ora.ui.Eyebrow
 import app.ora.ui.Hairline
 import app.ora.ui.Note
@@ -60,7 +62,9 @@ import app.ora.ui.Pill
 import app.ora.ui.QuietButton
 import app.ora.ui.Section
 import app.ora.ui.Segmented
+import app.ora.ui.openAccessibilitySettings
 import app.ora.ui.openNotificationSettings
+import app.ora.ui.openOverlaySettings
 import app.ora.ui.openUsageAccessSettings
 import app.ora.ui.theme.Ora
 import app.ora.ui.theme.Type
@@ -81,10 +85,16 @@ fun ProfileScreen(graph: AppGraph) {
     var editingQuiet by remember { mutableIntStateOf(0) } // 0 none, 1 from, 2 to
     var confirmDelete by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var overlayOk by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    var wantIsland by remember { mutableStateOf(false) }
+    var counterOn by remember { mutableStateOf(ShortVideo.counterEnabled(context)) }
+    var disclose by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         usageOn = graph.usageSource.hasAccess()
         notifOn = Notifications.canPost(context)
+        overlayOk = android.provider.Settings.canDrawOverlays(context)
+        counterOn = ShortVideo.counterEnabled(context)
         onPauseOrDispose { }
     }
 
@@ -92,6 +102,13 @@ fun ProfileScreen(graph: AppGraph) {
         graph.settings.update(change)
         val now = graph.settings.now()
         if (now.indicatorOn && !now.paused && graph.usageSource.hasAccess()) LiveSessionService.start(context) else LiveSessionService.stop(context)
+    }
+
+    LaunchedEffect(overlayOk, wantIsland) {
+        if (wantIsland && overlayOk) {
+            wantIsland = false
+            update { it.copy(islandOn = true, indicatorOn = true) }
+        }
     }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -142,6 +159,37 @@ fun ProfileScreen(graph: AppGraph) {
             }
             if (s.indicatorOn && !usageOn) Note("Needs usage access to know which app you're in.")
             Note(liveIndicatorNote(), Modifier.padding(top = 4.dp))
+        }
+
+        Section("Floating island") {
+            Toggle(
+                "Show a pill around the camera",
+                "Like a Dynamic Island: session time and reel count around the camera. It expands by itself for check-ins and every 10 reels. Works on any Android version.",
+                s.islandOn,
+            ) { on ->
+                if (!on) {
+                    update { it.copy(islandOn = false) }
+                } else if (overlayOk) {
+                    update { it.copy(islandOn = true, indicatorOn = true) }
+                } else {
+                    wantIsland = true
+                    openOverlaySettings(context)
+                }
+            }
+            Note(
+                if (overlayOk) "Hidden on the home screen, in ORA and in landscape, so it never sits over full-screen video."
+                else "Needs Android's \"Display over other apps\" permission — you'll be taken there.",
+            )
+        }
+
+        Section("Short-video counter · experimental") {
+            StatusRow("Count reels and shorts", if (counterOn) "On" else "Off", if (counterOn) "Settings" else "Turn on") {
+                if (counterOn) openAccessibilitySettings(context) else disclose = true
+            }
+            Note(
+                "Counts each move to the next video in Instagram Reels, YouTube Shorts, TikTok, Facebook Reels, Snapchat Spotlight, Moj and Josh. " +
+                    "In testing it caught 75 of 76 swipes on a pager built like Reels. It hasn't been verified inside Instagram, YouTube or TikTok themselves, and they change often — treat the number as an estimate.",
+            )
         }
 
         Section("Check-ins") {
@@ -217,6 +265,32 @@ fun ProfileScreen(graph: AppGraph) {
             update { if (which == 1) it.copy(quietFrom = t) else it.copy(quietTo = t) }
             editingQuiet = 0
         }
+    }
+
+    if (disclose) {
+        AlertDialog(
+            onDismissRequest = { disclose = false },
+            containerColor = Ora.colors.raised,
+            title = { Text("Before you turn this on", style = Type.heading, color = Ora.colors.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "To count reels and shorts, ORA uses Android's Accessibility API. Android will show a strong warning, because this permission can be powerful.",
+                        style = Type.body, color = Ora.colors.ink,
+                    )
+                    Note("What ORA uses it for: noticing when a full-screen video list in a short-video app moves to the next item, and saving the time it happened.")
+                    Note("What it never does: read text, captions, comments, messages or what you type; look at any app outside the list above; or send anything off your phone.")
+                    Note("This isn't an accessibility tool, and you can turn it off any time in Android's Accessibility settings.")
+                }
+            },
+            confirmButton = {
+                QuietButton("Continue to settings", {
+                    disclose = false
+                    openAccessibilitySettings(context)
+                }, color = Ora.colors.accent)
+            },
+            dismissButton = { QuietButton("Not now", { disclose = false }, color = Ora.colors.muted) },
+        )
     }
 
     if (confirmDelete) {

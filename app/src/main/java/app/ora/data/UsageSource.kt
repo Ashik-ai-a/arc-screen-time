@@ -52,6 +52,13 @@ class UsageSource(private val context: Context) {
         return SessionBuilder(ignored).build(events, lookBack, to).clipTo(from, to)
     }
 
+    /** The app in front right now and when that visit started (unclipped, up to 6h back). */
+    fun currentSession(now: Long): Session? {
+        if (!hasAccess()) return null
+        val from = now - 6 * 60 * 60 * 1000L
+        return SessionBuilder(ignored).build(readEvents(from, now), from, now).lastOrNull()?.takeIf { it.ongoing }
+    }
+
     private fun readEvents(from: Long, to: Long): List<UsageEvent> {
         val out = ArrayList<UsageEvent>(512)
         val raw = runCatching { usm.queryEvents(from, to) }.getOrNull() ?: return out

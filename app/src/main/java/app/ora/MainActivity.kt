@@ -1,12 +1,16 @@
 package app.ora
 
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,10 +32,22 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        preferHighestRefreshRate()
         Notifications.ensureChannels(this)
         setContent {
             val settings: Settings? by graph.settings.settings.collectAsStateWithLifecycle(initialValue = null)
             OraTheme(settings?.theme ?: ThemeMode.SYSTEM) {
+                // ORA's theme can differ from the system's, so the bar icons follow ours.
+                val dark = Ora.colors.dark
+                DisposableEffect(dark) {
+                    val style = if (dark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                    onDispose { }
+                }
                 Box(Modifier.fillMaxSize().background(Ora.colors.bg)) {
                     when {
                         settings == null -> Unit // first frame, before DataStore answers
@@ -41,6 +57,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Some phones keep apps at 60 Hz unless they ask. Pick the fastest mode at the current
+     * resolution — 90 or 120 Hz where the panel supports it; 60 Hz screens stay at 60.
+     * Variable-refresh panels still drop the rate on static screens to save battery.
+     */
+    private fun preferHighestRefreshRate() {
+        val d = (if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay) ?: return
+        val current = d.mode
+        val best = d.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
     override fun onResume() {

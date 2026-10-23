@@ -11,6 +11,8 @@ import app.ora.core.PeriodKind
 import app.ora.core.Session
 import app.ora.data.ActivityLog
 import app.ora.data.Goal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -32,7 +34,11 @@ data class Report(
     companion object {
         val Empty = Report(emptyList(), emptyList(), emptyList())
 
-        fun build(sessions: List<Session>, graph: AppGraph, overrides: Map<String, Category>): Report {
+        // Label and category lookups hit PackageManager; keep them off the main thread.
+        suspend fun build(sessions: List<Session>, graph: AppGraph, overrides: Map<String, Category>): Report =
+            withContext(Dispatchers.Default) { buildNow(sessions, graph, overrides) }
+
+        private fun buildNow(sessions: List<Session>, graph: AppGraph, overrides: Map<String, Category>): Report {
             val apps = AppStats.from(sessions).map {
                 AppLine(it.packageName, graph.apps.label(it.packageName), graph.usage.category(it.packageName, overrides), it)
             }

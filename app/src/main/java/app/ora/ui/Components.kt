@@ -20,7 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +47,8 @@ import app.ora.core.Change
 import app.ora.core.Durations
 import app.ora.ui.theme.Ora
 import app.ora.ui.theme.Type
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = Ora.colors.muted) {
@@ -183,9 +187,13 @@ fun Ring(fraction: Float, modifier: Modifier = Modifier, size: Dp = 44.dp) {
 fun AppIcon(pkg: String, size: Dp = 28.dp) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val bmp = remember(pkg) { (context.applicationContext as OraApp).graph.apps.icon(pkg, px) }
-    if (bmp != null) {
-        Image(bmp, contentDescription = null, modifier = Modifier.size(size))
+    // Decoding icons is slow enough to drop frames while scrolling, so do it off the main thread.
+    val bmp by produceState<ImageBitmap?>(null, pkg) {
+        value = withContext(Dispatchers.IO) { (context.applicationContext as OraApp).graph.apps.icon(pkg, px) }
+    }
+    val b = bmp
+    if (b != null) {
+        Image(b, contentDescription = null, modifier = Modifier.size(size))
     } else {
         Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Ora.colors.line))
     }

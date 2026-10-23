@@ -91,7 +91,7 @@ fun TodayScreen(
         Note(
             "Screen time comes from Android's usage access and counts the time an app was on screen. " +
                 "Time you log yourself lives in Growth and is always marked as logged. " +
-                "ORA doesn't count individual reels or shorts — Android doesn't expose that reliably.",
+                "Reel and short counts only appear if you turn on the experimental counter in Profile, and are estimates.",
         )
     }
 }
@@ -127,6 +127,10 @@ private fun UsageBlock(s: TodayViewModel.State, formats: Formats, onOpenApp: (St
         Stat("Longest", s.longest?.let { Durations.short(it.durationMs) } ?: "—", Modifier.weight(1f))
     }
     Hairline()
+    s.shortVideos?.let { n ->
+        ListRow(title = "Reels & shorts swiped", subtitle = "Experimental estimate", value = n.toString())
+        Hairline()
+    }
 
     if (s.insights.isNotEmpty()) {
         Section("Worth noticing") {

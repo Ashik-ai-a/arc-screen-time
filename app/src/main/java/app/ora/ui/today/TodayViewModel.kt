@@ -10,6 +10,7 @@ import app.ora.core.DayWindow
 import app.ora.core.Insights
 import app.ora.core.Patterns
 import app.ora.core.Session
+import app.ora.tracking.ShortVideo
 import app.ora.ui.Formats
 import app.ora.ui.GoalRow
 import app.ora.ui.Report
@@ -35,6 +36,7 @@ class TodayViewModel(private val g: AppGraph) : ViewModel() {
         val insights: List<String> = emptyList(),
         val goals: List<GoalRow> = emptyList(),
         val longest: Session? = null,
+        val shortVideos: Int? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -103,6 +105,7 @@ class TodayViewModel(private val g: AppGraph) : ViewModel() {
                 watched = settings.watched,
                 insights = insights,
                 longest = longest,
+                shortVideos = if (ShortVideo.counterEnabled(g.app)) g.db.swipes().count(day.start, now + 1) else null,
             )
         }
     }

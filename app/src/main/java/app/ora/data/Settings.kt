@@ -33,6 +33,7 @@ data class Settings(
     val timerGoalId: Long? = null,
     val timerStartedAt: Long? = null,
     val reclaimFor: String? = null,
+    val islandOn: Boolean = false,
 ) {
     val quietHours: QuietHours? get() = if (quietOn) QuietHours(quietFrom, quietTo) else null
 }
@@ -56,6 +57,7 @@ class SettingsStore(private val context: Context) {
         val timerGoal = longPreferencesKey("timer_goal")
         val timerStart = longPreferencesKey("timer_start")
         val reclaimFor = stringPreferencesKey("reclaim_for")
+        val islandOn = booleanPreferencesKey("island_on")
     }
 
     val settings: Flow<Settings> = context.store.data.map(::read)
@@ -79,6 +81,7 @@ class SettingsStore(private val context: Context) {
             timerGoalId = p[K.timerGoal],
             timerStartedAt = p[K.timerStart],
             reclaimFor = p[K.reclaimFor],
+            islandOn = p[K.islandOn] ?: d.islandOn,
         )
     }
 
@@ -96,6 +99,7 @@ class SettingsStore(private val context: Context) {
             p[K.headsUp] = s.headsUp
             p[K.paused] = s.paused
             p[K.theme] = s.theme.name
+            p[K.islandOn] = s.islandOn
             if (s.reclaimFor != null) p[K.reclaimFor] = s.reclaimFor else p.remove(K.reclaimFor)
             if (s.timerGoalId != null && s.timerStartedAt != null) {
                 p[K.timerGoal] = s.timerGoalId

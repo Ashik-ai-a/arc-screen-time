@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 
 /** Hand-wired dependencies. Small enough that a DI framework would be more code than it saves. */
 class AppGraph(context: Context) {
+    val app: Context = context.applicationContext
     val db = OraDatabase.create(context)
     val settings = SettingsStore(context)
     val apps = AppDirectory(context)

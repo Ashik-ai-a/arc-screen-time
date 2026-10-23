@@ -77,7 +77,7 @@ object Notifications {
             .addAction(0, "Turn off", broadcast(context, ActionReceiver.STOP_INDICATOR, 1))
             .build()
 
-    fun checkIn(context: Context, appLabel: String, minutes: Long, headsUp: Boolean) {
+    fun checkIn(context: Context, appLabel: String, minutes: Long, headsUp: Boolean, extra: String? = null) {
         if (!canPost(context)) return
         val goHome = PendingIntent.getActivity(
             context, 3,
@@ -86,7 +86,7 @@ object Notifications {
         )
         val n = NotificationCompat.Builder(context, if (headsUp) CH_CHECKIN else CH_CHECKIN_QUIET)
             .setSmallIcon(R.drawable.ic_stat_ora)
-            .setContentTitle("$minutes min in $appLabel")
+            .setContentTitle("$minutes min in $appLabel" + (extra?.let { " · $it" } ?: ""))
             .setContentText("Still intentional?")
             .setAutoCancel(true)
             .setTimeoutAfter(5 * 60_000L)

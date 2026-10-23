@@ -170,7 +170,10 @@ fun Onboarding(graph: AppGraph) {
                             }
                             Pill(if (indicator) "On" else "Off", indicator, { indicator = !indicator })
                         }
-                        Note("Quiet from 10:30 PM to 7 AM by default. Change anything later in Profile.")
+                        Note(
+                            "Quiet from 10:30 PM to 7 AM by default. In Profile you can also turn on a floating island " +
+                                "around the camera, and an experimental reel and short counter.",
+                        )
                         Spacer(Modifier.height(8.dp))
                         val needsPermission = (indicator || checkIn > 0) && !notifOn && Build.VERSION.SDK_INT >= 33
                         if (needsPermission) {

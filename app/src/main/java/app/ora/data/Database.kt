@@ -14,6 +14,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
@@ -64,6 +66,33 @@ data class Reflection(
     val changeTomorrow: String,
     val updatedAt: Long,
 )
+
+/** One detected move to the next reel/short. Package and time only. */
+@Serializable
+@Entity(tableName = "swipes", indices = [Index("at")])
+data class Swipe(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val at: Long,
+)
+
+@Dao
+interface SwipeDao {
+    @Insert
+    suspend fun add(s: Swipe)
+
+    @Query("SELECT COUNT(*) FROM swipes WHERE at >= :from AND at < :to")
+    suspend fun count(from: Long, to: Long): Int
+
+    @Query("SELECT COUNT(*) FROM swipes WHERE packageName = :pkg AND at >= :from AND at < :to")
+    suspend fun count(pkg: String, from: Long, to: Long): Int
+
+    @Query("SELECT * FROM swipes WHERE at >= :from AND at < :to")
+    suspend fun between(from: Long, to: Long): List<Swipe>
+
+    @Query("SELECT * FROM swipes ORDER BY at")
+    suspend fun all(): List<Swipe>
+}
 
 @Dao
 interface UsageDao {
@@ -142,15 +171,23 @@ interface GrowthDao {
 }
 
 @Database(
-    entities = [SessionRow::class, SyncedDay::class, CategoryOverride::class, Goal::class, ActivityLog::class, Reflection::class],
-    version = 1,
+    entities = [SessionRow::class, SyncedDay::class, CategoryOverride::class, Goal::class, ActivityLog::class, Reflection::class, Swipe::class],
+    version = 2,
 )
 abstract class OraDatabase : RoomDatabase() {
     abstract fun usage(): UsageDao
     abstract fun growth(): GrowthDao
+    abstract fun swipes(): SwipeDao
 
     companion object {
+        private val v1to2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `swipes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `packageName` TEXT NOT NULL, `at` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_swipes_at` ON `swipes` (`at`)")
+            }
+        }
+
         fun create(context: Context) =
-            Room.databaseBuilder(context, OraDatabase::class.java, "ora.db").build()
+            Room.databaseBuilder(context, OraDatabase::class.java, "ora.db").addMigrations(v1to2).build()
     }
 }

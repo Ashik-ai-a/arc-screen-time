@@ -115,7 +115,8 @@ object Type {
     val heroUnit = TextStyle(fontFamily = Inter, fontSize = 20.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.em)
     val title = TextStyle(fontFamily = Serif, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.005).em)
     val heading = TextStyle(fontFamily = Serif, fontSize = 26.sp, lineHeight = 32.sp)
-    val body = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 23.sp, letterSpacing = (-0.005).em)
+    // Letter spacing in sp, not em: Material text fields animate between this and its own sp-based styles.
+    val body = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 23.sp, letterSpacing = (-0.08).sp)
     val bodyStrong = body.copy(fontWeight = FontWeight.Medium)
     val number = TextStyle(fontFamily = Inter, fontSize = 15.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = TNUM)
     val numberLarge = TextStyle(fontFamily = Serif, fontSize = 30.sp, lineHeight = 34.sp, fontFeatureSettings = TNUM)

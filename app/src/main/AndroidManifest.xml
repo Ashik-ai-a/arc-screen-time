@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Optional: only for the floating island, and only if the user turns it on. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Lets us show names and icons for apps that appear in usage stats, without QUERY_ALL_PACKAGES. -->
     <queries>
@@ -52,6 +54,19 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows the user's current app session length in an ongoing notification they turned on, and sends the session check-ins they configured." />
+        </service>
+
+        <service
+            android:name=".tracking.SwipeService"
+            android:exported="true"
+            android:label="@string/swipe_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/swipe_service" />
         </service>
 
         <receiver

@@ -198,7 +198,7 @@ private fun ReclaimSection(state: GrowthViewModel.ReclaimState, choice: String?,
             GrowthViewModel.ReclaimState.Loading -> Note("Working it out…")
             GrowthViewModel.ReclaimState.NoAccess -> Note("Needs usage access to compare your weeks.")
             is GrowthViewModel.ReclaimState.NotEnoughData -> Note(
-                "This compares your last seven days with the seven before. It needs about two weeks of history — ORA has ${state.days} ${if (state.days == 1) "day" else "days"} so far.",
+                "This compares your last seven days with the seven before. It needs about two weeks of history — ORA has ${state.days} complete ${if (state.days == 1) "day" else "days"} so far.",
             )
             is GrowthViewModel.ReclaimState.Ready -> {
                 if (state.result.dailyMs < 60_000) {

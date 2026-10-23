@@ -33,6 +33,7 @@ import app.ora.core.Durations
 import app.ora.core.PeriodKind
 import app.ora.core.Periods
 import app.ora.core.Session
+import app.ora.tracking.ShortVideo
 import app.ora.ui.AppIcon
 import app.ora.ui.Dot
 import app.ora.ui.Eyebrow
@@ -57,6 +58,7 @@ private data class Detail(
     val sessions: List<Session>,
     val change: Change?,
     val periodLabel: String,
+    val swipes: Int?,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +85,7 @@ fun AppDetailScreen(graph: AppGraph, pkg: String, kind: PeriodKind, offset: Int,
             sessions = mine.sortedByDescending { it.start },
             change = if (before.isEmpty()) null else Change.between(mine.sumOf { it.durationMs }, before.sumOf { it.durationMs }),
             periodLabel = periodTitle(kind, offset, p.start, p.end, f),
+            swipes = if (pkg in ShortVideo.packages && ShortVideo.counterEnabled(context)) graph.db.swipes().count(pkg, p.start, p.end + 1) else null,
         )
     }
 
@@ -129,11 +132,16 @@ fun AppDetailScreen(graph: AppGraph, pkg: String, kind: PeriodKind, offset: Int,
             Note(d.change?.describe("the period before") ?: "No earlier data to compare with.", Modifier.padding(top = 6.dp))
         }
 
-        Section("Short videos") {
-            Note(
-                "Not measured. Android doesn't tell other apps when you swipe to the next reel or short, " +
-                    "and guessing from screen changes is unreliable, so ORA shows time instead of a made-up count.",
-            )
+        if (pkg in ShortVideo.packages) {
+            Section("${ShortVideo.noun(pkg).replaceFirstChar { it.uppercase() }} swiped") {
+                if (d.swipes != null) {
+                    Num("Counted", d.swipes.toString())
+                    if (st != null && d.swipes > 0) Num("Average time each", Durations.short(st.totalMs / d.swipes).let { if (it == "<1m") "${st.totalMs / d.swipes / 1000}s" else it })
+                    Note("Experimental estimate — counts each move to the next full-screen video. Time spent in the app is the more reliable number.")
+                } else {
+                    Note("Not counted. Turn on the experimental counter in Profile if you'd like an estimate.")
+                }
+            }
         }
 
         if (d.sessions.isNotEmpty()) {

@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "ora"
 include(":app")
+// Test harness for the short-video counter: a plain full-screen vertical pager.
+include(":pagerlab")

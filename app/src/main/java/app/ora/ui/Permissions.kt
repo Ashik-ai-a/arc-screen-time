@@ -28,3 +28,13 @@ fun openNotificationSettings(context: Context) {
     val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     runCatching { context.startActivity(i) }
 }
+
+fun openOverlaySettings(context: Context) {
+    val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
+    runCatching { context.startActivity(i) }.onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } }
+}
+
+/** Android doesn't let apps deep-link to their own accessibility toggle everywhere, so open the list. */
+fun openAccessibilitySettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+}
