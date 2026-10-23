@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ORA</string>
+    <string name="island_service_label">ORA island</string>
+    <string name="island_service_description">Lets ORA draw a tiny pill around your front camera, above the status bar, so you can tap it to open ORA. It only draws that pill. It cannot read your screen, see other apps, or watch what you do.</string>
     <string name="swipe_service_label">ORA short-video counter (experimental)</string>
     <string name="swipe_service_description">Counts how many reels or shorts you swipe through in Instagram, YouTube, TikTok, Facebook, Snapchat, Moj and Josh. ORA only looks at when a full-screen video list moves to the next item. It does not read text, messages, captions, what you type, or anything in other apps. Counts stay on your phone.</string>
 </resources>

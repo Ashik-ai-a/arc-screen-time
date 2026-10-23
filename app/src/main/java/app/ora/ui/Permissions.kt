@@ -38,3 +38,9 @@ fun openOverlaySettings(context: Context) {
 fun openAccessibilitySettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 }
+
+/** Where "Allow restricted settings" lives for apps installed from a file. */
+fun openAppInfo(context: Context) {
+    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
+    runCatching { context.startActivity(i) }
+}

@@ -47,12 +47,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.ora.AppGraph
+import app.ora.core.IslandStyle
 import app.ora.tracking.LiveSessionService
 import app.ora.tracking.Notifications
 import app.ora.ui.Note
 import app.ora.ui.Pill
 import app.ora.ui.PrimaryButton
 import app.ora.ui.SecondaryButton
+import app.ora.ui.island.IslandPreview
+import app.ora.ui.island.IslandSetupDialog
+import app.ora.ui.island.describePhone
+import app.ora.ui.island.islandReady
+import app.ora.ui.island.rememberPhoneTop
+import app.ora.ui.openAccessibilitySettings
+import app.ora.ui.openAppInfo
+import app.ora.ui.openOverlaySettings
 import app.ora.ui.openUsageAccessSettings
 import app.ora.ui.theme.Ora
 import app.ora.ui.theme.Type
@@ -78,19 +87,29 @@ fun Onboarding(graph: AppGraph) {
     var indicator by rememberSaveable { mutableStateOf(true) }
     var usageOn by remember { mutableStateOf(graph.usageSource.hasAccess()) }
     var notifOn by remember { mutableStateOf(Notifications.canPost(context)) }
+    var wantIsland by rememberSaveable { mutableStateOf(false) }
+    var islandStyle by rememberSaveable { mutableStateOf(IslandStyle.TIME) }
+    var chooseIsland by remember { mutableStateOf(false) }
+    var islandOk by remember { mutableStateOf(islandReady(context)) }
+    val phoneTop = rememberPhoneTop()
 
     LifecycleResumeEffect(Unit) {
         usageOn = graph.usageSource.hasAccess()
         notifOn = Notifications.canPost(context)
+        islandOk = islandReady(context)
         onPauseOrDispose { }
     }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifOn = it }
 
     fun finish() = scope.launch {
-        val wantsLive = (indicator || checkIn > 0) && notifOn && usageOn
+        val islandOn = wantIsland && islandOk && usageOn
+        val wantsLive = usageOn && (((indicator || checkIn > 0) && notifOn) || islandOn)
         graph.settings.update {
-            it.copy(onboarded = true, focus = focus, checkInMinutes = checkIn, indicatorOn = wantsLive)
+            it.copy(
+                onboarded = true, focus = focus, checkInMinutes = checkIn, indicatorOn = wantsLive,
+                islandOn = islandOn, islandStyle = islandStyle,
+            )
         }
         if (wantsLive) LiveSessionService.start(context)
     }
@@ -106,7 +125,7 @@ fun Onboarding(graph: AppGraph) {
             .padding(horizontal = 28.dp)
             .padding(top = 40.dp, bottom = 28.dp),
     ) {
-        StepDots(step, 5)
+        StepDots(step, 6)
         Spacer(Modifier.height(40.dp))
         AnimatedContent(step, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "onboarding") { current ->
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -170,10 +189,7 @@ fun Onboarding(graph: AppGraph) {
                             }
                             Pill(if (indicator) "On" else "Off", indicator, { indicator = !indicator })
                         }
-                        Note(
-                            "Quiet from 10:30 PM to 7 AM by default. In Profile you can also turn on a floating island " +
-                                "around the camera, and an experimental reel and short counter.",
-                        )
+                        Note("Quiet from 10:30 PM to 7 AM by default. Change anything later in Profile.")
                         Spacer(Modifier.height(8.dp))
                         val needsPermission = (indicator || checkIn > 0) && !notifOn && Build.VERSION.SDK_INT >= 33
                         if (needsPermission) {
@@ -181,6 +197,43 @@ fun Onboarding(graph: AppGraph) {
                             SecondaryButton("Not now", { step = 4 })
                         } else {
                             PrimaryButton("Continue", { step = 4 })
+                        }
+                    }
+
+                    4 -> {
+                        Heading("Your phone's island")
+                        Text(
+                            "ORA can wrap a tiny pill around your front camera, like a Dynamic Island. It shows how long you've been in an app, " +
+                                "and expands gently when a session runs long.",
+                            style = Type.body,
+                            color = Ora.colors.muted,
+                        )
+                        IslandPreview(phoneTop, islandStyle)
+                        Note(describePhone(phoneTop))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Dot only" to IslandStyle.DOT, "Time" to IslandStyle.TIME, "Time + reels" to IslandStyle.TIME_AND_COUNT)
+                                .forEach { (label, st) -> Pill(label, islandStyle == st, { islandStyle = st }) }
+                        }
+                        Fact("Tap", "Opens ORA.")
+                        Fact("Long-press", "Hides it for 30 minutes.")
+                        Fact("Needs", "Usage access, plus one switch in Android's settings — we'll show you which.")
+                        Spacer(Modifier.height(4.dp))
+                        when {
+                            wantIsland && islandOk -> {
+                                Text("The island is ready.", style = Type.bodyStrong, color = Ora.colors.accent)
+                                if (!usageOn) Note("It also needs Usage access, which you skipped. Turn that on in Profile and the island will start.")
+                                PrimaryButton("Continue", { step = 5 })
+                            }
+                            wantIsland -> {
+                                Note("Not switched on yet. Turn on “ORA island” in Accessibility settings, then come back here.")
+                                PrimaryButton("Choose again", { chooseIsland = true })
+                                SecondaryButton("Continue without it", { wantIsland = false; step = 5 })
+                            }
+                            else -> {
+                                PrimaryButton("Turn it on", { chooseIsland = true })
+                                SecondaryButton("Not now", { step = 5 })
+                                Note("Off by default. You can turn it on any time in Profile.")
+                            }
                         }
                     }
 
@@ -202,6 +255,32 @@ fun Onboarding(graph: AppGraph) {
             }
         }
     }
+
+    IslandChooser(
+        show = chooseIsland,
+        onDismiss = { chooseIsland = false },
+        onChoice = { tappable ->
+            chooseIsland = false
+            wantIsland = true
+            if (tappable) openAccessibilitySettings(context) else openOverlaySettings(context)
+        },
+    )
+}
+
+@Composable
+private fun IslandChooser(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onChoice: (tappable: Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    if (!show) return
+    IslandSetupDialog(
+        onDismiss = onDismiss,
+        onTappable = { onChoice(true) },
+        onDisplayOnly = { onChoice(false) },
+        onAppInfo = { openAppInfo(context) },
+    )
 }
 
 @Composable

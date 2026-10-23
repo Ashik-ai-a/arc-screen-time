@@ -66,6 +66,19 @@ object GoalMath {
 }
 
 object Durations {
+    /** As short as possible, for the tiny pill beside a camera: "<1m", "42m", "1h05", "2h". */
+    fun compact(ms: Long): String {
+        if (ms < 60_000) return "<1m"
+        val totalMin = ms / 60_000
+        val h = totalMin / 60
+        val m = totalMin % 60
+        return when {
+            h == 0L -> "${m}m"
+            m == 0L -> "${h}h"
+            else -> "${h}h%02d".format(m)
+        }
+    }
+
     fun short(ms: Long): String {
         if (ms <= 0) return "0m"
         if (ms < 60_000) return "<1m"

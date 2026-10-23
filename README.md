@@ -54,15 +54,24 @@ settled. Today is always read live.
 1. *Live Update chip (Android 16+, automatic).* The live notification asks to be promoted, and the
    system shows the session time as a chip next to the clock. Verified on the emulator: with YouTube
    open the status bar shows `◌ 2m`.
-2. *Floating island (any Android version, opt-in).* A black pill drawn around the front camera —
-   time on the left of the hole, reel count on the right. It expands by itself for a check-in
-   and every 10th reel, then collapses after 4.5 s. It can't be tapped: Android keeps the status
-   bar window above every app overlay (checked with `dumpsys window`), so taps there go to the
-   system — swiping down still opens the shade with the full live notification.
-   Uses "Display over other apps". The overlay window is exactly the pill's size so it never steals
-   touches, and it hides on the home screen, inside ORA and in landscape. It's positioned from
-   Android's display-cutout info, so it wraps punch-holes and notches; phones without one get it
-   top-centre.
+2. *Floating island (opt-in).* A small black pill drawn around the front camera, sized from the
+   phone's real display cutout (`core/IslandGeometry.kt`, unit-tested):
+   - **Camera in the middle** (punch-hole, notch, Dynamic-Island-style): the pill wraps it, with a
+     status dot on the left and the session time on the right.
+   - **Camera in a corner**: a tiny dot-only pill on the camera's open side, so it never covers the
+     clock or status icons. Padding is clamped so it never leaves the screen.
+   - **No cutout**: a small pill at the top centre of the status bar.
+   - **Style**: Dot only / Time / Time + reels (Profile). The dot turns amber once a session passes
+     your check-in time. It expands by itself for check-ins and every 10th reel.
+   - **Tap opens ORA; long-press hides it for 30 minutes.** For taps to work it is drawn as an
+     accessibility overlay by a tiny `IslandService` that subscribes to no events and cannot read
+     the screen (`res/xml/island_service.xml`) — Android layers those above the status bar. Without
+     that switch it falls back to "Display over other apps", which is display-only because the
+     status bar window sits above ordinary overlays (checked with `dumpsys window`).
+   - Re-measures if the display changes (foldables) and rebuilds itself if Android removes its window.
+   - Onboarding has a dedicated step that shows the island on *this* phone's cutout and explains
+     both modes before sending anyone to Settings; Profile has the same preview.
+   - Hidden on the home screen, in ORA and in landscape.
 
 **The live indicator** is an ongoing, silent notification from a `specialUse` foreground service.
 On Android 16+ it requests a promoted ("Live Update") notification, which the system can show as a
@@ -148,6 +157,12 @@ and a declaration in the Play Console; Google may still reject it. Ship time tra
   next event Android records.
 - Split-screen: only the most recently resumed app is counted.
 - "Busiest hour" on DST change days is approximate by up to an hour.
+- Android 9 and 10 don't give a service the cutout rectangle, so there the island is the top-centre
+  pill rather than wrapping the camera. Android 11+ gets the exact shape.
+- Apps installed from a file on Android 13+ may find the accessibility switches greyed out until
+  "Allow restricted settings" is chosen in ORA's app info; the setup dialog says so and links there.
+  Android also shows its standard "full control" warning for any accessibility service; ORA says
+  so up front.
 - Samsung's Now Bar only shows Live Notifications from apps Samsung has allow-listed; on
   One UI the chip won't appear — use the floating island instead.
 - 90/120 Hz: ORA asks for the fastest mode, but the system has the final say (battery saver,
@@ -173,7 +188,7 @@ manufacturers, over a full day, including reboots and midnight.
 
 ## Test plan (what the unit tests cover)
 
-`./gradlew testDebugUnitTest` — 49 tests in `app/src/test`:
+`./gradlew testDebugUnitTest` — 61 tests in `app/src/test`:
 
 - Session building: app switches, screen off, in-app activity hops, sessions already open at
   the window start, still-open sessions, ignored packages, out-of-order events, launcher blinks
@@ -182,6 +197,7 @@ manufacturers, over a full day, including reboots and midnight.
 - Changes with absolute + percentage (no percentage against zero)
 - Goal %, quiet hours across midnight, check-in timing, Time Reclaimed projection
 - Insight rules: thresholds, no comparison without data, at most two
+- Island geometry: centred hole/notch, corner camera, no cutout, edge clamping, dot side, compact durations
 - Swipe counter: full-screen pages only, baseline on open, no double count on rewatch, debounce
 
 ## Roadmap

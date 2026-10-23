@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.ora.core.Category
+import app.ora.core.IslandStyle
 import app.ora.core.QuietHours
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -34,6 +35,7 @@ data class Settings(
     val timerStartedAt: Long? = null,
     val reclaimFor: String? = null,
     val islandOn: Boolean = false,
+    val islandStyle: IslandStyle = IslandStyle.TIME,
 ) {
     val quietHours: QuietHours? get() = if (quietOn) QuietHours(quietFrom, quietTo) else null
 }
@@ -58,6 +60,7 @@ class SettingsStore(private val context: Context) {
         val timerStart = longPreferencesKey("timer_start")
         val reclaimFor = stringPreferencesKey("reclaim_for")
         val islandOn = booleanPreferencesKey("island_on")
+        val islandStyle = stringPreferencesKey("island_style")
     }
 
     val settings: Flow<Settings> = context.store.data.map(::read)
@@ -82,6 +85,7 @@ class SettingsStore(private val context: Context) {
             timerStartedAt = p[K.timerStart],
             reclaimFor = p[K.reclaimFor],
             islandOn = p[K.islandOn] ?: d.islandOn,
+            islandStyle = p[K.islandStyle]?.let { runCatching { IslandStyle.valueOf(it) }.getOrNull() } ?: d.islandStyle,
         )
     }
 
@@ -100,6 +104,7 @@ class SettingsStore(private val context: Context) {
             p[K.paused] = s.paused
             p[K.theme] = s.theme.name
             p[K.islandOn] = s.islandOn
+            p[K.islandStyle] = s.islandStyle.name
             if (s.reclaimFor != null) p[K.reclaimFor] = s.reclaimFor else p.remove(K.reclaimFor)
             if (s.timerGoalId != null && s.timerStartedAt != null) {
                 p[K.timerGoal] = s.timerGoalId

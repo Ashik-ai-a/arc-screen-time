@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ora.AppGraph
 import app.ora.BuildConfig
 import app.ora.core.Category
+import app.ora.core.IslandStyle
 import app.ora.data.DataExport
 import app.ora.data.Settings
 import app.ora.data.ThemeMode
@@ -62,7 +63,14 @@ import app.ora.ui.Pill
 import app.ora.ui.QuietButton
 import app.ora.ui.Section
 import app.ora.ui.Segmented
+import app.ora.ui.island.IslandPreview
+import app.ora.ui.island.IslandSetupDialog
+import app.ora.ui.island.describePhone
+import app.ora.ui.island.islandServiceEnabled
+import app.ora.ui.island.overlayAllowed
+import app.ora.ui.island.rememberPhoneTop
 import app.ora.ui.openAccessibilitySettings
+import app.ora.ui.openAppInfo
 import app.ora.ui.openNotificationSettings
 import app.ora.ui.openOverlaySettings
 import app.ora.ui.openUsageAccessSettings
@@ -85,15 +93,19 @@ fun ProfileScreen(graph: AppGraph) {
     var editingQuiet by remember { mutableIntStateOf(0) } // 0 none, 1 from, 2 to
     var confirmDelete by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var overlayOk by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    var overlayOk by remember { mutableStateOf(overlayAllowed(context)) }
+    var tappableOk by remember { mutableStateOf(islandServiceEnabled(context)) }
     var wantIsland by remember { mutableStateOf(false) }
+    var chooseIsland by remember { mutableStateOf(false) }
+    val phoneTop = rememberPhoneTop()
     var counterOn by remember { mutableStateOf(ShortVideo.counterEnabled(context)) }
     var disclose by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
         usageOn = graph.usageSource.hasAccess()
         notifOn = Notifications.canPost(context)
-        overlayOk = android.provider.Settings.canDrawOverlays(context)
+        overlayOk = overlayAllowed(context)
+        tappableOk = islandServiceEnabled(context)
         counterOn = ShortVideo.counterEnabled(context)
         onPauseOrDispose { }
     }
@@ -104,8 +116,8 @@ fun ProfileScreen(graph: AppGraph) {
         if (now.indicatorOn && !now.paused && graph.usageSource.hasAccess()) LiveSessionService.start(context) else LiveSessionService.stop(context)
     }
 
-    LaunchedEffect(overlayOk, wantIsland) {
-        if (wantIsland && overlayOk) {
+    LaunchedEffect(overlayOk, tappableOk, wantIsland) {
+        if (wantIsland && (overlayOk || tappableOk)) {
             wantIsland = false
             update { it.copy(islandOn = true, indicatorOn = true) }
         }
@@ -162,24 +174,36 @@ fun ProfileScreen(graph: AppGraph) {
         }
 
         Section("Floating island") {
-            Toggle(
-                "Show a pill around the camera",
-                "Like a Dynamic Island: session time and reel count around the camera. It expands by itself for check-ins and every 10 reels. Works on any Android version.",
-                s.islandOn,
-            ) { on ->
+            Note("A tiny pill around your front camera. It shows session time at a glance and expands by itself for check-ins and every 10 reels.")
+            Spacer(Modifier.height(10.dp))
+            IslandPreview(phoneTop, s.islandStyle)
+            Spacer(Modifier.height(6.dp))
+            Note(describePhone(phoneTop))
+            Toggle("Show the island", null, s.islandOn) { on ->
                 if (!on) {
                     update { it.copy(islandOn = false) }
-                } else if (overlayOk) {
+                } else if (tappableOk || overlayOk) {
                     update { it.copy(islandOn = true, indicatorOn = true) }
                 } else {
-                    wantIsland = true
-                    openOverlaySettings(context)
+                    chooseIsland = true
                 }
             }
-            Note(
-                if (overlayOk) "Hidden on the home screen, in ORA and in landscape, so it never sits over full-screen video."
-                else "Needs Android's \"Display over other apps\" permission — you'll be taken there.",
-            )
+            if (s.islandOn) {
+                Eyebrow("Shows")
+                Spacer(Modifier.height(8.dp))
+                Segmented(
+                    listOf("Dot only", "Time", "Time + reels"),
+                    s.islandStyle.ordinal,
+                    { i -> update { it.copy(islandStyle = IslandStyle.entries[i]) } },
+                )
+                Spacer(Modifier.height(10.dp))
+                StatusRow(
+                    "Tap to open ORA",
+                    if (tappableOk) "On · long-press hides it for 30 min" else "Off · display only",
+                    if (tappableOk) "Change" else "Turn on",
+                ) { if (tappableOk) openAccessibilitySettings(context) else chooseIsland = true }
+            }
+            Note("Hidden on the home screen, inside ORA and in landscape, so it never sits over full-screen video. The dot turns amber once a session passes your check-in time.")
         }
 
         Section("Short-video counter · experimental") {
@@ -267,6 +291,23 @@ fun ProfileScreen(graph: AppGraph) {
         }
     }
 
+    if (chooseIsland) {
+        IslandSetupDialog(
+            onDismiss = { chooseIsland = false },
+            onTappable = {
+                chooseIsland = false
+                wantIsland = true
+                openAccessibilitySettings(context)
+            },
+            onDisplayOnly = {
+                chooseIsland = false
+                wantIsland = true
+                openOverlaySettings(context)
+            },
+            onAppInfo = { openAppInfo(context) },
+        )
+    }
+
     if (disclose) {
         AlertDialog(
             onDismissRequest = { disclose = false },
@@ -281,6 +322,7 @@ fun ProfileScreen(graph: AppGraph) {
                     Note("What ORA uses it for: noticing when a full-screen video list in a short-video app moves to the next item, and saving the time it happened.")
                     Note("What it never does: read text, captions, comments, messages or what you type; look at any app outside the list above; or send anything off your phone.")
                     Note("This isn't an accessibility tool, and you can turn it off any time in Android's Accessibility settings.")
+                    Note("Installed from a file and the switch is greyed out? Open ORA's app info, tap ⋮ and choose “Allow restricted settings”.")
                 }
             },
             confirmButton = {

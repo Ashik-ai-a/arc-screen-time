@@ -12,38 +12,67 @@ import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import androidx.core.content.res.ResourcesCompat
 import app.ora.R
+import app.ora.core.Box
+import app.ora.core.CollapsedLayout
 import app.ora.core.Durations
+import app.ora.core.IslandGeometry
+import app.ora.core.IslandStyle
 
 /**
- * The optional floating "island": a small black pill drawn around the front camera.
+ * The optional floating island: a small black pill wrapped around the front camera.
  *
- * Needs "Display over other apps". The window is exactly the size of the pill so it never
- * catches touches meant for the app underneath. Android keeps the status bar window above all
- * app overlays, so a pill sitting around the camera can't be tapped — like the iPhone island,
- * it expands by itself when something happens instead (see [pulse]). Plain Views on purpose — it lives in a
- * service, and a Compose host there would cost more memory than the pill is worth.
+ * Size and position come from the phone's real display cutout ([IslandGeometry]); phones without
+ * one get a small pill at the top centre.
+ *
+ * Two ways to draw it:
+ *  - [tappable] = true: an accessibility overlay, hosted by [IslandService]. Android layers these
+ *    above the status bar, so the pill receives touches — tap opens ORA, long-press snoozes it.
+ *  - otherwise a normal "Display over other apps" overlay. The status bar window sits above those
+ *    and swallows touches, so this mode is display-only.
+ *
+ * Plain Views on purpose: this lives in a service, and a Compose host there would cost more memory
+ * than the pill is worth.
  */
-class IslandOverlay(private val context: Context) {
+class IslandOverlay(
+    private val context: Context,
+    val tappable: Boolean,
+    private val onOpen: () -> Unit,
+    private val onSnooze: () -> Unit,
+) {
 
-    data class Content(val app: String, val sessionStart: Long, val swipes: Int?, val noun: String)
+    data class Content(
+        val app: String,
+        val sessionStart: Long,
+        val swipes: Int?,
+        val noun: String,
+        val style: IslandStyle,
+        /** True once the session has passed the user's check-in time. Turns the dot warm. */
+        val nudging: Boolean,
+    )
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private var view: IslandView? = null
     private var params: WindowManager.LayoutParams? = null
 
-    fun allowed(): Boolean = Settings.canDrawOverlays(context)
+    fun canShow(): Boolean = tappable || Settings.canDrawOverlays(context)
 
     fun show(content: Content) {
-        if (!allowed() || isLandscape()) {
+        if (!canShow() || isLandscape()) {
             hide()
             return
         }
+        // A foldable opening, or any change of display, can move the camera: measure again and rebuild if so.
+        // Also rebuild if Android tore the window down (service restart, display change): a stale view would never redraw.
+        if (view != null && (view?.isAttachedToWindow != true || view?.environment != environment())) hide()
         val v = view ?: attach() ?: return
         v.content = content
     }
@@ -65,19 +94,20 @@ class IslandOverlay(private val context: Context) {
     private fun isLandscape() = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     private fun attach(): IslandView? {
-        val (cx, top) = anchor()
-        val v = IslandView(context, textTop = (statusBarBottom() - top).coerceAtLeast(0)) { w, h -> resize(w, h) }
+        val env = environment()
+        val v = IslandView(context, env, onOpen, onSnooze) { box -> moveTo(box) }
+        val start = v.collapsedBox
         val p = WindowManager.LayoutParams(
-            v.collapsedW, v.pillH,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            start.width, start.height,
+            if (tappable) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = cx - v.collapsedW / 2
-            y = top
+            x = start.left
+            y = start.top
             // Cutout modes arrived in Android 9; on 8.x there is no cutout API to opt in to.
             if (Build.VERSION.SDK_INT >= 28) {
                 layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
@@ -92,86 +122,93 @@ class IslandOverlay(private val context: Context) {
             wm.addView(v, p)
             view = v
             params = p
-            v.centerX = cx
             v
         } catch (_: Exception) {
             null // permission revoked, or the system refused the window
         }
     }
 
-    private fun resize(width: Int, height: Int) {
+    private fun moveTo(box: Box) {
         val v = view ?: return
         val p = params ?: return
-        p.width = width
-        p.height = height
-        p.x = v.centerX - width / 2
+        p.x = box.left
+        p.y = box.top
+        p.width = box.width
+        p.height = box.height
         runCatching { wm.updateViewLayout(v, p) }
     }
 
-    /** Where the status bar ends on screen. Its icons draw over us, so expanded text goes below this. */
-    private fun statusBarBottom(): Int {
+    private fun environment(): Environment {
+        val dm = context.resources.displayMetrics
+        var screenW = dm.widthPixels
+        var statusBar = statusBarFallback(dm.density)
+        var cutout: Box? = null
         if (Build.VERSION.SDK_INT >= 30) {
-            val insets = wm.currentWindowMetrics.windowInsets.getInsets(android.view.WindowInsets.Type.statusBars())
-            if (insets.top > 0) return insets.top
+            val metrics = wm.currentWindowMetrics
+            screenW = metrics.bounds.width()
+            val insets = metrics.windowInsets
+            insets.getInsets(WindowInsets.Type.statusBars()).top.takeIf { it > 0 }?.let { statusBar = it }
+            cutout = insets.displayCutout?.boundingRectTop?.takeUnless { it.isEmpty }?.let { Box(it.left, it.top, it.right, it.bottom) }
         }
-        @SuppressLint("InternalInsetsDefinition", "DiscouragedApi")
-        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) context.resources.getDimensionPixelSize(id) else (24 * context.resources.displayMetrics.density).toInt()
+        // Android 9–10 can't hand a service the cutout rectangle, so those phones get the top-centre pill.
+        return Environment(cutout, screenW, statusBar, dm.density)
     }
 
-    /** Horizontal centre and top of the front camera cutout, or top-centre if there isn't one. */
-    private fun anchor(): Pair<Int, Int> {
-        val dm = context.resources.displayMetrics
-        val fallback = dm.widthPixels / 2 to (6 * dm.density).toInt()
-        if (Build.VERSION.SDK_INT < 30) return fallback
-        val metrics = wm.currentWindowMetrics
-        val cutout = metrics.windowInsets.displayCutout ?: return fallback
-        val rect = cutout.boundingRectTop.takeUnless { it.isEmpty } ?: return fallback
-        // Sit the pill so it wraps the camera: vertically centred on the hole.
-        val pillH = IslandView.pillHeight(context)
-        val top = (rect.centerY() - pillH / 2).coerceAtLeast(0)
-        return rect.centerX() to top
+    @SuppressLint("DiscouragedApi")
+    private fun statusBarFallback(density: Float): Int {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id) else (24 * density).toInt()
     }
 }
+
+private data class Environment(val cutout: Box?, val screenW: Int, val statusBarH: Int, val density: Float)
 
 @SuppressLint("ViewConstructor")
 private class IslandView(
     context: Context,
-    /** Distance from the top of the pill to the bottom of the status bar. */
-    private val textTop: Int,
-    private val onSize: (Int, Int) -> Unit,
+    val environment: Environment,
+    private val onOpen: () -> Unit,
+    private val onSnooze: () -> Unit,
+    private val onFrame: (Box) -> Unit,
 ) : View(context) {
 
-    companion object {
-        fun pillHeight(context: Context) = (34 * context.resources.displayMetrics.density).toInt()
-    }
-
-    private val d = resources.displayMetrics.density
-    val pillH = pillHeight(context)
-    val collapsedW = (176 * d).toInt()
-    private val expandedW = (resources.displayMetrics.widthPixels * 0.86f).toInt().coerceAtMost((360 * d).toInt())
-    var centerX = 0
-    // Expanded: clear the status bar band, then room for two lines of text.
-    private val expandedH = maxOf(textTop, pillH / 2) + (58 * d).toInt()
-
+    private val env = environment
+    private val d = env.density
     private val inter = ResourcesCompat.getFont(context, R.font.inter)
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF8CC2AE.toInt() }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val calm = 0xFF8CC2AE.toInt()
+    private val warm = 0xFFE0A15F.toInt()
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = calm }
+    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF4F1EA.toInt()
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics).coerceAtMost(15 * d)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics).coerceAtMost(13 * d)
         typeface = inter
         fontFeatureSettings = "tnum"
+    }
+    private val text = Paint(small).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics).coerceAtMost(15 * d)
     }
     private val faint = Paint(text).apply { color = 0xFFA29D93.toInt() }
     private val rect = RectF()
 
+    private var collapsed: CollapsedLayout = layoutFor(IslandStyle.TIME, "")
+    private var expanded: Box = IslandGeometry.expanded(env.cutout, env.screenW, env.statusBarH, d)
+    val collapsedBox: Box get() = collapsed.box
+
+    private var frame: Box = collapsed.box
     private var progress = 0f // 0 collapsed, 1 expanded
     private var message: Pair<String, String>? = null
     private var animator: ValueAnimator? = null
+    private var longPressed = false
+
     private val collapse = Runnable {
         animateTo(0f)
         postDelayed({ message = null }, 400)
+    }
+    private val longPress = Runnable {
+        longPressed = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onSnooze()
     }
     private val tick = object : Runnable {
         override fun run() {
@@ -183,7 +220,18 @@ private class IslandView(
     var content: IslandOverlay.Content? = null
         set(value) {
             field = value
-            contentDescription = value?.let { "${it.app}, ${Durations.short(System.currentTimeMillis() - it.sessionStart)}" }
+            if (value != null) {
+                dot.color = if (value.nudging) warm else calm
+                val next = layoutFor(value.style, collapsedLabel(value))
+                if (next != collapsed) {
+                    collapsed = next
+                    if (progress == 0f) {
+                        frame = collapsed.box
+                        onFrame(frame)
+                    }
+                }
+                contentDescription = "${value.app}, ${Durations.short(System.currentTimeMillis() - value.sessionStart)}. Tap to open ORA."
+            }
             invalidate()
         }
 
@@ -192,6 +240,17 @@ private class IslandView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
+
+    private fun collapsedLabel(c: IslandOverlay.Content): String {
+        val time = Durations.compact(System.currentTimeMillis() - c.sessionStart)
+        return when {
+            c.style == IslandStyle.TIME_AND_COUNT && c.swipes != null -> "$time  ${c.swipes}"
+            else -> time
+        }
+    }
+
+    private fun layoutFor(style: IslandStyle, label: String): CollapsedLayout =
+        IslandGeometry.collapsed(env.cutout, env.screenW, env.statusBarH, d, style, small.measureText(label.ifEmpty { "00m" }).toInt())
 
     fun pulse(title: String, detail: String) {
         message = title to detail
@@ -202,21 +261,31 @@ private class IslandView(
     fun stop() {
         removeCallbacks(tick)
         removeCallbacks(collapse)
+        removeCallbacks(longPress)
         animator?.cancel()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.action == MotionEvent.ACTION_UP) {
-            performClick()
-            return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                longPressed = false
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                if (!longPressed) performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
-        return e.action == MotionEvent.ACTION_DOWN
+        return true
     }
 
     override fun performClick(): Boolean {
         super.performClick()
-        animateTo(if (progress < 0.5f) 1f else 0f)
+        onOpen()
         return true
     }
 
@@ -229,7 +298,13 @@ private class IslandView(
             interpolator = PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
             addUpdateListener {
                 progress = it.animatedValue as Float
-                onSize(lerp(collapsedW, expandedW, progress), lerp(pillH, expandedH, progress))
+                frame = Box(
+                    lerp(collapsed.box.left, expanded.left, progress),
+                    lerp(collapsed.box.top, expanded.top, progress),
+                    lerp(collapsed.box.right, expanded.right, progress),
+                    lerp(collapsed.box.bottom, expanded.bottom, progress),
+                )
+                onFrame(frame)
                 invalidate()
             }
             start()
@@ -243,37 +318,54 @@ private class IslandView(
         val w = width.toFloat()
         val h = height.toFloat()
         rect.set(0f, 0f, w, h)
-        c.drawRoundRect(rect, h / 2, h / 2, bg)
+        val radius = minOf(h / 2, 26 * d)
+        c.drawRoundRect(rect, radius, radius, bg)
         val ct = content ?: return
         val elapsed = Durations.short(System.currentTimeMillis() - ct.sessionStart)
-        val pad = 14 * d
-        val baseline = pillH / 2f - (text.descent() + text.ascent()) / 2
 
         if (progress < 0.5f) {
-            // Collapsed: time to the left of the camera, swipe count to the right, hole in the gap.
-            val a = 1f - progress * 2
-            dot.alpha = (255 * a).toInt()
-            text.alpha = (255 * a).toInt()
-            faint.alpha = (255 * a).toInt()
-            val gap = 18 * d
-            c.drawCircle(pad, pillH / 2f, 3.5f * d, dot)
-            c.drawText(elapsed, w / 2 - gap - text.measureText(elapsed), baseline, text)
-            ct.swipes?.let { n -> c.drawText("$n ${ct.noun}", w / 2 + gap, baseline, faint) }
+            drawCollapsed(c, ct, 1f - progress * 2)
         } else {
             val a = (progress - 0.5f) * 2
             text.alpha = (255 * a).toInt()
             faint.alpha = (255 * a).toInt()
             dot.alpha = (255 * a).toInt()
             // Lines sit below the status bar band; the band itself just frames the system icons.
-            val band = maxOf(textTop, pillH / 2).toFloat()
+            val band = maxOf(env.statusBarH - frame.top, collapsed.box.height).toFloat()
             val lineH = text.descent() - text.ascent()
             val line1 = band + 10 * d - text.ascent()
             val line2 = line1 + lineH * 1.05f
+            val pad = 14 * d
             c.drawCircle(pad + 2 * d, line1 - lineH * 0.32f, 4 * d, dot)
             val x = pad + 14 * d
-            val (title, sub) = message ?: ("${ct.app} · $elapsed" to (ct.swipes?.let { "$it ${ct.noun} this session" } ?: "This session"))
+            val (title, sub) = message ?: ("${ct.app} · $elapsed" to (ct.swipes?.let { "$it ${ct.noun} this session" } ?: "Tap to open ORA"))
             c.drawText(title, x, line1, text)
             c.drawText(sub, x, line2, faint)
+        }
+    }
+
+    private fun drawCollapsed(c: Canvas, ct: IslandOverlay.Content, alpha: Float) {
+        val a = (255 * alpha).toInt()
+        dot.alpha = a
+        small.alpha = a
+        val box = collapsed.box
+        val cut = env.cutout
+        val midY = box.centerY - frame.top
+        val ox = frame.left
+        val baseline = midY - (small.descent() + small.ascent()) / 2
+        val r = 2.6f * d
+
+        if (cut != null) {
+            val dotX = when {
+                collapsed.showText -> (box.left + cut.left) / 2f
+                IslandGeometry.dotSide(cut, env.screenW, false) == IslandGeometry.DotSide.RIGHT -> cut.right + 4 * d
+                else -> cut.left - 4 * d
+            }.coerceIn(box.left + r, box.right - r)
+            c.drawCircle(dotX - ox, midY.toFloat(), r, dot)
+            if (collapsed.showText) c.drawText(collapsedLabel(ct), cut.right + 4 * d - ox, baseline, small)
+        } else {
+            c.drawCircle(box.left + 10 * d - ox, midY.toFloat(), r, dot)
+            if (collapsed.showText) c.drawText(collapsedLabel(ct), box.left + 18 * d - ox, baseline, small)
         }
     }
 }

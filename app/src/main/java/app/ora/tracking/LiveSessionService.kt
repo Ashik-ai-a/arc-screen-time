@@ -44,7 +44,9 @@ class LiveSessionService : Service() {
     private var nudgedSession: String? = null
     private var nudgesSent = 0
 
-    private val island by lazy { IslandOverlay(this) }
+    // The island is rebuilt if the user switches between the tappable and display-only modes.
+    private var island: IslandOverlay? = null
+    private var snoozedUntil = 0L
     private var milestoneSession: String? = null
     private var lastMilestone = 0
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -73,8 +75,38 @@ class LiveSessionService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        island.hide()
+        island?.hide()
         super.onDestroy()
+    }
+
+    /** Tappable island if the "ORA island" accessibility service is on, display-only if only the overlay permission is. */
+    private fun islandHost(): IslandOverlay? {
+        val host = IslandService.instance
+        val tappable = host != null
+        val current = island
+        if (current != null && current.tappable == tappable) return current.takeIf { it.canShow() }
+        current?.hide()
+        val next = IslandOverlay(host ?: this, tappable, onOpen = ::openOra, onSnooze = ::snoozeIsland)
+        island = next
+        return next.takeIf { it.canShow() }
+    }
+
+    private fun hideIsland() {
+        island?.hide()
+    }
+
+    private fun openOra() {
+        val i = Intent(this, app.ora.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        try {
+            startActivity(i)
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't open ORA from the island", e)
+        }
+    }
+
+    private fun snoozeIsland() {
+        snoozedUntil = System.currentTimeMillis() + SNOOZE_MS
+        hideIsland()
     }
 
     private suspend fun loop() {
@@ -84,7 +116,7 @@ class LiveSessionService : Service() {
             if (power.isInteractive) {
                 runCatching { tick() }.onFailure { Log.w(TAG, "tick failed", it) }
             } else {
-                withContext(Dispatchers.Main) { island.hide() }
+                withContext(Dispatchers.Main) { hideIsland() }
             }
             // Wake early when a swipe is counted so the numbers move as you scroll.
             withTimeoutOrNull(if (fast) FAST_TICK_MS else TICK_MS) { wake.receive() }
@@ -94,7 +126,7 @@ class LiveSessionService : Service() {
     private suspend fun tick() {
         val settings = graph.settings.now()
         if (!settings.indicatorOn || settings.paused || !graph.usageSource.hasAccess()) {
-            withContext(Dispatchers.Main) { island.hide() }
+            withContext(Dispatchers.Main) { hideIsland() }
             stopSelf()
             return
         }
@@ -131,10 +163,13 @@ class LiveSessionService : Service() {
         }
         getSystemService(NotificationManager::class.java).notify(Notifications.ID_LIVE, n)
 
+        val nudging = current != null && currentCategory in watched && settings.checkInMinutes > 0 &&
+            current.durationMs >= settings.checkInMinutes * 60_000L
         withContext(Dispatchers.Main) {
-            if (settings.islandOn && current != null) {
+            val host = if (settings.islandOn && current != null && now >= snoozedUntil) islandHost() else null
+            if (host != null && current != null) {
                 val label = graph.apps.label(current.packageName)
-                island.show(IslandOverlay.Content(label, current.start, swipes, noun))
+                host.show(IslandOverlay.Content(label, current.start, swipes, noun, settings.islandStyle, nudging))
                 // Every tenth video, expand for a moment — the closest thing to a nudge mid-scroll.
                 val key = "${current.packageName}@${current.start}"
                 if (key != milestoneSession) {
@@ -144,10 +179,10 @@ class LiveSessionService : Service() {
                 val milestone = (swipes ?: 0) / 10 * 10
                 if (milestone > lastMilestone) {
                     lastMilestone = milestone
-                    island.pulse("$milestone $noun in $label", "${Durations.short(current.durationMs)} this session")
+                    host.pulse("$milestone $noun in $label", "${Durations.short(current.durationMs)} this session")
                 }
             } else {
-                island.hide()
+                hideIsland()
             }
         }
 
@@ -168,7 +203,7 @@ class LiveSessionService : Service() {
             nudgesSent++
             val label = graph.apps.label(s.packageName)
             Notifications.checkIn(this, label, s.durationMs / 60_000, headsUp, extra)
-            scope.launch(Dispatchers.Main) { island.pulse("${s.durationMs / 60_000} min in $label", "Still intentional?") }
+            scope.launch(Dispatchers.Main) { island?.pulse("${s.durationMs / 60_000} min in $label", "Still intentional?") }
         }
     }
 
@@ -176,6 +211,7 @@ class LiveSessionService : Service() {
         private const val TAG = "LiveSession"
         private const val TICK_MS = 30_000L
         private const val FAST_TICK_MS = 5_000L
+        private const val SNOOZE_MS = 30 * 60_000L
 
         fun start(context: Context) {
             try {
