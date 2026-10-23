@@ -78,10 +78,13 @@ class IslandOverlay(private val context: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = cx - v.collapsedW / 2
             y = top
-            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            } else {
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            // Cutout modes arrived in Android 9; on 8.x there is no cutout API to opt in to.
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
             title = "ORA island"
         }
