@@ -47,12 +47,12 @@ class SessionBuilder(
         for (e in events.sortedBy { it.timestamp }) {
             when (e.kind) {
                 UsageEvent.Kind.RESUMED -> {
-                    if (e.packageName == openPkg) continue
+                    // The launcher and system UI blink RESUMED over apps (shade, gestures)
+                    // without the app pausing, so only a real app taking over ends a session.
+                    if (e.packageName == openPkg || e.packageName in ignored) continue
                     close(e.timestamp)
-                    if (e.packageName !in ignored) {
-                        openPkg = e.packageName
-                        openAt = e.timestamp
-                    }
+                    openPkg = e.packageName
+                    openAt = e.timestamp
                 }
                 UsageEvent.Kind.PAUSED -> {
                     if (e.packageName == openPkg) {

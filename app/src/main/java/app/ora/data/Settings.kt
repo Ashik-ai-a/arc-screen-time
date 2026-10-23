@@ -32,6 +32,7 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val timerGoalId: Long? = null,
     val timerStartedAt: Long? = null,
+    val reclaimFor: String? = null,
 ) {
     val quietHours: QuietHours? get() = if (quietOn) QuietHours(quietFrom, quietTo) else null
 }
@@ -54,6 +55,7 @@ class SettingsStore(private val context: Context) {
         val theme = stringPreferencesKey("theme")
         val timerGoal = longPreferencesKey("timer_goal")
         val timerStart = longPreferencesKey("timer_start")
+        val reclaimFor = stringPreferencesKey("reclaim_for")
     }
 
     val settings: Flow<Settings> = context.store.data.map(::read)
@@ -76,6 +78,7 @@ class SettingsStore(private val context: Context) {
             theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.theme,
             timerGoalId = p[K.timerGoal],
             timerStartedAt = p[K.timerStart],
+            reclaimFor = p[K.reclaimFor],
         )
     }
 
@@ -93,6 +96,7 @@ class SettingsStore(private val context: Context) {
             p[K.headsUp] = s.headsUp
             p[K.paused] = s.paused
             p[K.theme] = s.theme.name
+            if (s.reclaimFor != null) p[K.reclaimFor] = s.reclaimFor else p.remove(K.reclaimFor)
             if (s.timerGoalId != null && s.timerStartedAt != null) {
                 p[K.timerGoal] = s.timerGoalId
                 p[K.timerStart] = s.timerStartedAt

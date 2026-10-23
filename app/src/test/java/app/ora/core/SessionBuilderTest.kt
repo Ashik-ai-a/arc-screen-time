@@ -81,6 +81,32 @@ class SessionBuilderTest {
         assertTrue(s.isEmpty())
     }
 
+    // Seen on a Pixel image: collapsing the notification shade makes the launcher blink
+    // RESUMED/PAUSED while the app underneath never pauses.
+    @Test
+    fun `a launcher blink over an app does not end the app's session`() {
+        val s = SessionBuilder(ignored = setOf("launcher")).build(
+            listOf(
+                ev("yt", 0, RESUMED),
+                ev("launcher", 75_000, RESUMED),
+                ev("launcher", 75_000, PAUSED),
+                ev("yt", 136_000, PAUSED),
+                ev("launcher", 136_000, RESUMED),
+            ),
+            0, 10 * min,
+        )
+        assertEquals(listOf(Session("yt", 0, 136_000)), s)
+    }
+
+    @Test
+    fun `going home still ends the session when the app pauses`() {
+        val s = SessionBuilder(ignored = setOf("launcher")).build(
+            listOf(ev("yt", 0, RESUMED), ev("launcher", 60_000, RESUMED), ev("yt", 60_100, PAUSED)),
+            0, 10 * min,
+        )
+        assertEquals(listOf(Session("yt", 0, 60_100)), s)
+    }
+
     @Test
     fun `events are handled even if they arrive out of order`() {
         val s = build(ev("ig", 11 * min, PAUSED), ev("ig", 1 * min, RESUMED), from = 0)

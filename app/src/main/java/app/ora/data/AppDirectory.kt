@@ -2,10 +2,10 @@ package app.ora.data
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.createBitmap
 import java.util.concurrent.ConcurrentHashMap
 
 /** App names, icons and the category each app declares about itself. Cached per process. */
@@ -28,7 +28,7 @@ class AppDirectory(private val context: Context) {
     fun icon(pkg: String, sizePx: Int): ImageBitmap? {
         icons[pkg]?.let { return it }
         val drawable = runCatching { pm.getApplicationIcon(pkg) }.getOrNull() ?: return null
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(sizePx, sizePx)
         drawable.setBounds(0, 0, sizePx, sizePx)
         drawable.draw(Canvas(bmp))
         return bmp.asImageBitmap().also { icons[pkg] = it }
