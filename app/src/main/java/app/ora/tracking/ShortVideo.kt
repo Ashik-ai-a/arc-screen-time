@@ -28,7 +28,7 @@ object ShortVideo {
 
     fun noun(pkg: String): String = nouns[pkg] ?: "videos"
 
-    /** True when the user has switched ORA's counter on in Android's accessibility settings. */
+    /** True when the user has switched ARC's counter on in Android's accessibility settings. */
     fun counterEnabled(context: Context): Boolean {
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val me = ComponentName(context, SwipeService::class.java)

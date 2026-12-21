@@ -8,13 +8,16 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
+import android.view.inputmethod.InputMethodManager
+import app.ora.core.Front
+import app.ora.core.FrontReader
 import app.ora.core.Session
 import app.ora.core.SessionBuilder
 import app.ora.core.UsageEvent
 import app.ora.core.clipTo
 
 /**
- * The only place ORA reads device usage. Everything comes from Android's own
+ * The only place ARC reads device usage. Everything comes from Android's own
  * UsageStatsManager — we see which app was in front and when, nothing inside it.
  */
 class UsageSource(private val context: Context) {
@@ -37,11 +40,25 @@ class UsageSource(private val context: Context) {
         }
     }
 
-    /** Launchers, the system UI and ORA itself aren't "using an app". */
-    val ignored: Set<String> by lazy {
+    private val launchers: Set<String> by lazy {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val launchers = context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }
-        launchers.toSet() + setOf(context.packageName, "com.android.systemui", "android")
+        context.packageManager.queryIntentActivities(home, 0).map { it.activityInfo.packageName }.toSet()
+    }
+
+    /** Launchers, the system UI and ARC itself aren't "using an app". */
+    val ignored: Set<String> by lazy { launchers + setOf(context.packageName, "com.android.systemui", "android") }
+
+    // For [front]: the home screen and ARC mean "no app"; system UI and keyboards cover an app without replacing it.
+    private val homes: Set<String> by lazy { launchers + context.packageName }
+    private val passing: Set<String> by lazy {
+        val keyboards = context.getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.map { it.packageName }.orEmpty()
+        keyboards.toSet() + setOf("com.android.systemui", "android")
+    }
+
+    /** The app in front right now, from the last few minutes of events — cheap enough to call every second. */
+    fun front(now: Long): Front? {
+        if (!hasAccess()) return null
+        return FrontReader.read(readEvents(now - FRONT_LOOKBACK_MS, now + 1), now, homes, passing)
     }
 
     fun sessions(from: Long, to: Long): List<Session> {
@@ -78,6 +95,7 @@ class UsageSource(private val context: Context) {
 
     private companion object {
         const val LOOKBACK_MS = 3 * 60 * 60 * 1000L
+        const val FRONT_LOOKBACK_MS = 10 * 60 * 1000L
         // Constants added after API 26; the values are stable and older devices simply never send them.
         const val SCREEN_NON_INTERACTIVE = 16
         const val KEYGUARD_SHOWN = 17

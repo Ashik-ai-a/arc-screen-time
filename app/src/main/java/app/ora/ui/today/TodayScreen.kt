@@ -43,6 +43,7 @@ import app.ora.ui.Hairline
 import app.ora.ui.ListRow
 import app.ora.ui.Note
 import app.ora.ui.PrimaryButton
+import app.ora.ui.ProgressLine
 import app.ora.ui.QuietButton
 import app.ora.ui.Report
 import app.ora.ui.Ring
@@ -58,6 +59,8 @@ fun TodayScreen(
     vm: TodayViewModel,
     onOpenApp: (String) -> Unit,
     onOpenGrowth: () -> Unit,
+    onOpenLimits: () -> Unit = {},
+    banner: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val formats = remember { Formats(context) }
@@ -77,6 +80,7 @@ fun TodayScreen(
     ) {
         Text(formats.greeting(s.now), style = Type.title, color = Ora.colors.ink, modifier = Modifier.semantics { heading() })
         Text(formats.longDate(s.now), style = Type.body, color = Ora.colors.muted)
+        banner()
 
         when {
             s.loading -> Spacer(Modifier.height(200.dp))
@@ -85,6 +89,7 @@ fun TodayScreen(
             else -> UsageBlock(s, formats, onOpenApp)
         }
 
+        if (s.limits.isNotEmpty() && s.access && !s.paused) LimitsBlock(s.limits, onOpenLimits)
         GoalsBlock(s, onOpenGrowth)
 
         Spacer(Modifier.height(32.dp))
@@ -204,11 +209,40 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** The limits you set, against today: how much is left, or how much extra you took and what it cost. */
+@Composable
+private fun LimitsBlock(rows: List<TodayViewModel.LimitRow>, onOpenLimits: () -> Unit) {
+    Section("Today's limits", trailing = { QuietButton("Edit", onOpenLimits, color = Ora.colors.accent) }) {
+        rows.forEach { r ->
+            val over = r.usedMs >= r.limitMs
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(r.pkg)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.label, style = Type.body, color = Ora.colors.ink, modifier = Modifier.weight(1f))
+                        Text("${Durations.short(r.usedMs)} / ${Durations.short(r.limitMs)}", style = Type.number, color = Ora.colors.ink)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ProgressLine(r.usedMs.toFloat() / r.limitMs, color = if (over) Ora.colors.warm else Ora.colors.accent)
+                    Spacer(Modifier.height(6.dp))
+                    val detail = when {
+                        r.extraMin > 0 -> "${Durations.short(r.extraMin * 60_000L)} extra taken" + if (r.rupees > 0) " · ₹${r.rupees}" else " · free"
+                        over -> "Limit reached"
+                        else -> "${Durations.short(r.limitMs - r.usedMs)} left today"
+                    }
+                    Text(detail, style = Type.small, color = if (over) Ora.colors.warm else Ora.colors.muted)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GoalsBlock(s: TodayViewModel.State, onOpenGrowth: () -> Unit) {
     Section("Your goals", trailing = { QuietButton(if (s.goals.isEmpty()) "Add" else "Open", onOpenGrowth, color = Ora.colors.accent) }) {
         if (s.goals.isEmpty()) {
-            Note("Nothing set. Goals are things you want to make time for — studying, reading, a side project. ORA won't assume what those are.")
+            Note("Nothing set. Goals are things you want to make time for — studying, reading, a side project. ARC won't assume what those are.")
         }
         s.goals.forEach { row ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -231,9 +265,9 @@ private fun GoalsBlock(s: TodayViewModel.State, onOpenGrowth: () -> Unit) {
 @Composable
 private fun NoAccessBlock(onGrant: () -> Unit) {
     Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("ORA can't see your usage yet", style = Type.heading, color = Ora.colors.ink)
+        Text("ARC can't see your usage yet", style = Type.heading, color = Ora.colors.ink)
         Text(
-            "To show where your time goes, Android needs you to switch on Usage access for ORA. " +
+            "To show where your time goes, Android needs you to switch on Usage access for ARC. " +
                 "It shares which app was on screen and for how long — never what you did inside it.",
             style = Type.body,
             color = Ora.colors.muted,
@@ -246,9 +280,9 @@ private fun NoAccessBlock(onGrant: () -> Unit) {
 @Composable
 private fun PausedBlock(onResume: () -> Unit) {
     Column(Modifier.padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("ORA is paused", style = Type.heading, color = Ora.colors.ink)
+        Text("ARC is paused", style = Type.heading, color = Ora.colors.ink)
         Text(
-            "While paused, ORA doesn't read usage, show the live notification or send check-ins. " +
+            "While paused, ARC doesn't read usage, show the live notification or send check-ins. " +
                 "Android keeps its own usage log either way.",
             style = Type.body,
             color = Ora.colors.muted,

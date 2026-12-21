@@ -76,6 +76,35 @@ data class Swipe(
     val at: Long,
 )
 
+/** Extra time taken after a limit was spent: which app, how long, and what it cost. */
+@Serializable
+@Entity(tableName = "unlocks", indices = [Index("at")])
+data class Unlock(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val packageName: String,
+    val at: Long,
+    val minutes: Int,
+    val rupees: Int,
+)
+
+@Dao
+interface UnlockDao {
+    @Insert
+    suspend fun add(u: Unlock)
+
+    @Query("SELECT COALESCE(SUM(minutes), 0) FROM unlocks WHERE packageName = :pkg AND at >= :from")
+    suspend fun minutes(pkg: String, from: Long): Int
+
+    @Query("SELECT * FROM unlocks WHERE at >= :from ORDER BY at DESC")
+    fun since(from: Long): Flow<List<Unlock>>
+
+    @Query("SELECT * FROM unlocks WHERE at >= :from")
+    suspend fun from(from: Long): List<Unlock>
+
+    @Query("SELECT * FROM unlocks ORDER BY at")
+    suspend fun all(): List<Unlock>
+}
+
 @Dao
 interface SwipeDao {
     @Insert
@@ -171,13 +200,14 @@ interface GrowthDao {
 }
 
 @Database(
-    entities = [SessionRow::class, SyncedDay::class, CategoryOverride::class, Goal::class, ActivityLog::class, Reflection::class, Swipe::class],
-    version = 2,
+    entities = [SessionRow::class, SyncedDay::class, CategoryOverride::class, Goal::class, ActivityLog::class, Reflection::class, Swipe::class, Unlock::class],
+    version = 3,
 )
 abstract class OraDatabase : RoomDatabase() {
     abstract fun usage(): UsageDao
     abstract fun growth(): GrowthDao
     abstract fun swipes(): SwipeDao
+    abstract fun unlocks(): UnlockDao
 
     companion object {
         private val v1to2 = object : Migration(1, 2) {
@@ -187,7 +217,14 @@ abstract class OraDatabase : RoomDatabase() {
             }
         }
 
+        private val v2to3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `unlocks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `packageName` TEXT NOT NULL, `at` INTEGER NOT NULL, `minutes` INTEGER NOT NULL, `rupees` INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_unlocks_at` ON `unlocks` (`at`)")
+            }
+        }
+
         fun create(context: Context) =
-            Room.databaseBuilder(context, OraDatabase::class.java, "ora.db").addMigrations(v1to2).build()
+            Room.databaseBuilder(context, OraDatabase::class.java, "ora.db").addMigrations(v1to2, v2to3).build()
     }
 }

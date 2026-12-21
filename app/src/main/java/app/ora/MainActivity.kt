@@ -1,5 +1,6 @@
 package app.ora
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -29,15 +32,19 @@ class MainActivity : ComponentActivity() {
 
     private val graph get() = (application as OraApp).graph
 
+    // A screen to open straight away, when ARC is opened from the limit wall.
+    private var route by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         preferHighestRefreshRate()
         Notifications.ensureChannels(this)
+        route = intent.getStringExtra(ROUTE)
         setContent {
             val settings: Settings? by graph.settings.settings.collectAsStateWithLifecycle(initialValue = null)
             OraTheme(settings?.theme ?: ThemeMode.SYSTEM) {
-                // ORA's theme can differ from the system's, so the bar icons follow ours.
+                // ARC's theme can differ from the system's, so the bar icons follow ours.
                 val dark = Ora.colors.dark
                 DisposableEffect(dark) {
                     val style = if (dark) {
@@ -52,7 +59,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         settings == null -> Unit // first frame, before DataStore answers
                         !settings!!.onboarded -> Onboarding(graph)
-                        else -> MainScreen(graph)
+                        else -> MainScreen(graph, route) { route = null }
                     }
                 }
             }
@@ -73,12 +80,21 @@ class MainActivity : ComponentActivity() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(ROUTE)?.let { route = it }
+    }
+
     override fun onResume() {
         super.onResume()
-        // If the system killed the indicator (battery saver, force stop), opening ORA brings it back.
+        // If the system killed the indicator (battery saver, force stop), opening ARC brings it back.
         lifecycleScope.launch {
             val s = graph.settings.now()
-            if (s.indicatorOn && !s.paused && graph.usageSource.hasAccess()) LiveSessionService.start(this@MainActivity)
+            if (s.runs && graph.usageSource.hasAccess()) LiveSessionService.start(this@MainActivity)
         }
+    }
+
+    companion object {
+        const val ROUTE = "route"
     }
 }

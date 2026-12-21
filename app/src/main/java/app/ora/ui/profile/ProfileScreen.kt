@@ -55,6 +55,7 @@ import app.ora.data.Settings
 import app.ora.data.ThemeMode
 import app.ora.tracking.LiveSessionService
 import app.ora.tracking.Notifications
+import app.ora.tracking.OtherIslands
 import app.ora.tracking.ShortVideo
 import app.ora.ui.Eyebrow
 import app.ora.ui.Hairline
@@ -63,7 +64,9 @@ import app.ora.ui.Pill
 import app.ora.ui.QuietButton
 import app.ora.ui.Section
 import app.ora.ui.Segmented
+import app.ora.ui.island.ISLAND_STYLES
 import app.ora.ui.island.IslandPreview
+import app.ora.ui.island.describeStyle
 import app.ora.ui.island.IslandSetupDialog
 import app.ora.ui.island.describePhone
 import app.ora.ui.island.islandServiceEnabled
@@ -71,6 +74,7 @@ import app.ora.ui.island.overlayAllowed
 import app.ora.ui.island.rememberPhoneTop
 import app.ora.ui.openAccessibilitySettings
 import app.ora.ui.openAppInfo
+import app.ora.ui.openNotificationAccessSettings
 import app.ora.ui.openNotificationSettings
 import app.ora.ui.openOverlaySettings
 import app.ora.ui.openUsageAccessSettings
@@ -84,7 +88,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(graph: AppGraph) {
+fun ProfileScreen(graph: AppGraph, onOpenLimits: () -> Unit = {}, onOpenGuide: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by graph.settings.settings.collectAsStateWithLifecycle(Settings(onboarded = true))
@@ -99,6 +103,7 @@ fun ProfileScreen(graph: AppGraph) {
     var chooseIsland by remember { mutableStateOf(false) }
     val phoneTop = rememberPhoneTop()
     var counterOn by remember { mutableStateOf(ShortVideo.counterEnabled(context)) }
+    var othersOk by remember { mutableStateOf(OtherIslands.enabled(context)) }
     var disclose by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(Unit) {
@@ -107,13 +112,14 @@ fun ProfileScreen(graph: AppGraph) {
         overlayOk = overlayAllowed(context)
         tappableOk = islandServiceEnabled(context)
         counterOn = ShortVideo.counterEnabled(context)
+        othersOk = OtherIslands.enabled(context)
         onPauseOrDispose { }
     }
 
     fun update(change: (Settings) -> Settings) = scope.launch {
         graph.settings.update(change)
         val now = graph.settings.now()
-        if (now.indicatorOn && !now.paused && graph.usageSource.hasAccess()) LiveSessionService.start(context) else LiveSessionService.stop(context)
+        if (now.runs && graph.usageSource.hasAccess()) LiveSessionService.start(context) else LiveSessionService.stop(context)
     }
 
     LaunchedEffect(overlayOk, tappableOk, wantIsland) {
@@ -150,6 +156,8 @@ fun ProfileScreen(graph: AppGraph) {
         Text("Profile", style = Type.title, color = Ora.colors.ink, modifier = Modifier.semantics { heading() })
 
         Section("Permissions") {
+            StatusRow("Set-up guide", "Every switch ARC needs, with pictures", "Open", onOpenGuide)
+            Hairline()
             StatusRow("Usage access", if (usageOn) "On" else "Off", if (usageOn) "Change" else "Turn on") { openUsageAccessSettings(context) }
             Hairline()
             StatusRow("Notifications", if (notifOn) "Allowed" else "Off", if (notifOn) "Change" else "Allow") {
@@ -170,16 +178,59 @@ fun ProfileScreen(graph: AppGraph) {
                 }
             }
             if (s.indicatorOn && !usageOn) Note("Needs usage access to know which app you're in.")
+            if (!s.indicatorOn && (s.islandOn || s.limitsActive)) {
+                Note("A quiet notification stays while the island or limits are on: Android asks every app that keeps running to show one.", Modifier.padding(top = 4.dp))
+            }
             Note(liveIndicatorNote(), Modifier.padding(top = 4.dp))
         }
 
-        Section("Floating island") {
+        if (Build.VERSION.SDK_INT >= 36) {
+            Section("Your phone's island") {
+                Note(
+                    "Android 16 phones show ARC's Live Update in their own island: the app you're in, its time today, and a dot that moves " +
+                        "along each minute. The phone draws it, so it has the phone's own size and animations, sits beside music or a call, and never covers notifications.",
+                )
+                Spacer(Modifier.height(8.dp))
+                StatusRow(
+                    "Live Update",
+                    when {
+                        s.islandOn -> "Off · ARC's floating island is on instead"
+                        Notifications.canPromote(context) -> "On"
+                        else -> "Blocked in notification settings"
+                    },
+                    "Settings",
+                ) { openNotificationSettings(context) }
+                Toggle("Use the phone's island", "Turns ARC's floating island off, so there's only one.", !s.islandOn) { on ->
+                    update { it.copy(islandOn = !on, indicatorOn = true) }
+                }
+                Note("On OnePlus also turn on: Settings → Notifications & Quick Settings → Live Alerts → ARC.")
+            }
+        }
+
+        Section("Limits") {
+            StatusRow(
+                "Daily limits with liquid",
+                when {
+                    !s.liquidOn -> "Off"
+                    s.limits.isEmpty() -> "On · no apps chosen yet"
+                    else -> "On · ${s.limits.size} ${if (s.limits.size == 1) "app" else "apps"}"
+                },
+                "Set up",
+                onOpenLimits,
+            )
+            Note("Liquid gathers round the island and drips from it as an app nears the limit you gave it, then covers it. More time costs what you decide.")
+        }
+
+        if (!phoneTop.fits) {
+            Section("Floating island") { Note(describePhone(phoneTop)) }
+        } else Section("Floating island") {
             Note("A tiny pill around your front camera. It shows session time at a glance and expands by itself for check-ins and every 10 reels.")
             Spacer(Modifier.height(10.dp))
             IslandPreview(phoneTop, s.islandStyle)
             Spacer(Modifier.height(6.dp))
             Note(describePhone(phoneTop))
-            Toggle("Show the island", null, s.islandOn) { on ->
+            val status by LiveSessionService.islandStatus.collectAsStateWithLifecycle()
+            Toggle("Show the island", if (s.islandOn) status.text else null, s.islandOn) { on ->
                 if (!on) {
                     update { it.copy(islandOn = false) }
                 } else if (tappableOk || overlayOk) {
@@ -188,22 +239,38 @@ fun ProfileScreen(graph: AppGraph) {
                     chooseIsland = true
                 }
             }
+            if (s.islandOn && !status.ok) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    QuietButton("Show me how ›", onOpenGuide, color = Ora.colors.accent)
+                }
+            }
             if (s.islandOn) {
                 Eyebrow("Shows")
                 Spacer(Modifier.height(8.dp))
                 Segmented(
-                    listOf("Dot only", "Time", "Time + reels"),
-                    s.islandStyle.ordinal,
-                    { i -> update { it.copy(islandStyle = IslandStyle.entries[i]) } },
+                    ISLAND_STYLES.map { it.first },
+                    ISLAND_STYLES.indexOfFirst { it.second == s.islandStyle },
+                    { i -> update { it.copy(islandStyle = ISLAND_STYLES[i].second) } },
                 )
+                Note(describeStyle(s.islandStyle), Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(10.dp))
                 StatusRow(
-                    "Tap to open ORA",
-                    if (tappableOk) "On · long-press hides it for 30 min" else "Off · display only",
+                    "Tap to open ARC",
+                    if (tappableOk) "On · tap for details, swipe to switch apps" else "Off · display only",
                     if (tappableOk) "Change" else "Turn on",
                 ) { if (tappableOk) openAccessibilitySettings(context) else chooseIsland = true }
+                Spacer(Modifier.height(6.dp))
+                StatusRow(
+                    "Make room for other islands",
+                    if (othersOk) "On · steps aside for music, calls, timers, maps" else "Off · music and calls only",
+                    if (othersOk) "Settings" else "Turn on",
+                ) { openNotificationAccessSettings(context) }
+                Note(
+                    "With notification access, ARC moves to a small circle beside the phone's own island whenever another app " +
+                        "has something live there. It only checks whether a notification is live and which app it's from — it never reads or keeps what it says.",
+                )
             }
-            Note("Hidden on the home screen, inside ORA and in landscape, so it never sits over full-screen video. The dot turns amber once a session passes your check-in time.")
+            Note("Stays up in every app and on the home screen, hidden only while the phone is sideways so it never sits over full-screen video. The dot goes once round the pill each hour and turns amber once a session passes your check-in time.", Modifier.padding(top = 12.dp))
         }
 
         Section("Short-video counter · experimental") {
@@ -251,7 +318,7 @@ fun ProfileScreen(graph: AppGraph) {
         }
 
         Section("Tracking") {
-            Toggle("Pause ORA", "Stops reading usage, the live notification and check-ins until you resume.", s.paused) { on ->
+            Toggle("Pause ARC", "Stops reading usage, the live notification and check-ins until you resume.", s.paused) { on ->
                 update { it.copy(paused = on) }
             }
         }
@@ -264,7 +331,7 @@ fun ProfileScreen(graph: AppGraph) {
             PrivacyText()
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                QuietButton("Export as JSON", { exporter.launch("ora-export.json") }, color = Ora.colors.accent)
+                QuietButton("Export as JSON", { exporter.launch("arc-export.json") }, color = Ora.colors.accent)
                 QuietButton("Delete everything", { confirmDelete = true }, color = Ora.colors.warm)
             }
             message?.let { Note(it) }
@@ -272,10 +339,10 @@ fun ProfileScreen(graph: AppGraph) {
 
         Section("About") {
             Note(
-                "ORA ${BuildConfig.VERSION_NAME}. Built to help you notice where your time goes — not to judge it.\n\n" +
+                "ARC ${BuildConfig.VERSION_NAME}. Built to help you notice where your time goes — not to judge it.\n\n" +
                     "Known limits: times come from Android's usage log, which can lag by a minute and occasionally miss " +
                     "an app switch on some phones. Battery savers on some brands may stop the live notification; " +
-                    "reopening ORA brings it back. Reels and shorts aren't counted.",
+                    "reopening ARC brings it back. Reel and short counts are an estimate, and only while the counter is on.",
             )
         }
     }
@@ -316,13 +383,13 @@ fun ProfileScreen(graph: AppGraph) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "To count reels and shorts, ORA uses Android's Accessibility API. Android will show a strong warning, because this permission can be powerful.",
+                        "To count reels and shorts, ARC uses Android's Accessibility API. Android will show a strong warning, because this permission can be powerful.",
                         style = Type.body, color = Ora.colors.ink,
                     )
-                    Note("What ORA uses it for: noticing when a full-screen video list in a short-video app moves to the next item, and saving the time it happened.")
+                    Note("What ARC uses it for: noticing when a full-screen video list in a short-video app moves to the next item, and saving the time it happened.")
                     Note("What it never does: read text, captions, comments, messages or what you type; look at any app outside the list above; or send anything off your phone.")
                     Note("This isn't an accessibility tool, and you can turn it off any time in Android's Accessibility settings.")
-                    Note("Installed from a file and the switch is greyed out? Open ORA's app info, tap ⋮ and choose “Allow restricted settings”.")
+                    Note("Installed from a file and the switch is greyed out? Open ARC's app info, tap ⋮ and choose “Allow restricted settings”.")
                 }
             },
             confirmButton = {
@@ -368,7 +435,7 @@ fun ProfileScreen(graph: AppGraph) {
 private fun PrivacyText() {
     var open by remember { mutableStateOf(false) }
     Text(
-        if (open) "Hide what ORA collects" else "What ORA collects",
+        if (open) "Hide what ARC collects" else "What ARC collects",
         style = Type.bodyStrong,
         color = Ora.colors.ink,
         modifier = Modifier.clickable(role = Role.Button) { open = !open }.heightIn(min = 40.dp).padding(vertical = 10.dp),
@@ -377,8 +444,8 @@ private fun PrivacyText() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Note("Collected: which app was on screen, when, and for how long — read from Android's usage access. Plus anything you type into Growth.")
             Note("Never collected: messages, what's on screen, keystrokes, passwords, browsing, location, contacts.")
-            Note("Where it lives: only on this phone. ORA has no account, no servers, no analytics and no internet permission, so it can't send your data anywhere.")
-            Note("Backups: ORA opts out of Android cloud backup. Use Export if you want a copy.")
+            Note("Where it lives: only on this phone. ARC has no account, no servers, no analytics and no internet permission, so it can't send your data anywhere.")
+            Note("Backups: ARC opts out of Android cloud backup. Use Export if you want a copy.")
         }
     }
 }
@@ -453,8 +520,8 @@ private fun fmt(context: Context, t: LocalTime): String =
 
 fun liveIndicatorNote(): String = when {
     Build.VERSION.SDK_INT >= 36 ->
-        "On Android 16 and later, ORA asks for a Live Update, so the session time can also appear as a small chip in the status bar. " +
-            "You can turn that off in Android's notification settings."
+        "On Android 16 and later, ARC asks for a Live Update, so the session time can also appear as a small chip in the status bar. " +
+            "While the floating island is on, ARC skips the chip so there's only ever one island."
     else ->
         "On this Android version it's a regular silent notification — swipe down to see it. " +
             "Newer versions (16+) can also show it as a status bar chip."

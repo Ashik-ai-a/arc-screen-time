@@ -11,7 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Buttons on ORA's notifications. */
+/** Buttons on ARC's notifications. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -46,7 +46,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val s = graph.settings.now()
-                if (s.indicatorOn && !s.paused && graph.usageSource.hasAccess()) LiveSessionService.start(context)
+                if (s.runs && graph.usageSource.hasAccess()) LiveSessionService.start(context)
             } finally {
                 pending.finish()
             }

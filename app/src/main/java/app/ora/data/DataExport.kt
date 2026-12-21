@@ -8,13 +8,14 @@ import java.io.OutputStream
 private data class ExportFile(
     val format: String = "ora-export-1",
     val exportedAt: Long,
-    val note: String = "Times are Unix milliseconds. Sessions are only those ORA has copied from Android's usage log.",
+    val note: String = "Times are Unix milliseconds. Sessions are only those ARC has copied from Android's usage log.",
     val sessions: List<SessionRow>,
     val categoryOverrides: List<CategoryOverride>,
     val goals: List<Goal>,
     val activityLogs: List<ActivityLog>,
     val reflections: List<Reflection>,
     val shortVideoSwipes: List<Swipe> = emptyList(),
+    val unlocks: List<Unlock> = emptyList(),
 )
 
 object DataExport {
@@ -29,6 +30,7 @@ object DataExport {
             activityLogs = db.growth().allLogs(),
             reflections = db.growth().allReflections(),
             shortVideoSwipes = db.swipes().all(),
+            unlocks = db.unlocks().all(),
         )
         out.bufferedWriter().use { it.write(json.encodeToString(ExportFile.serializer(), file)) }
     }

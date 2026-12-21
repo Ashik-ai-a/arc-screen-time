@@ -115,7 +115,7 @@ fun AnalyticsScreen(vm: AnalyticsViewModel, onOpenApp: (pkg: String, kind: Perio
 
         if (r.sessions.isEmpty()) {
             Spacer(Modifier.height(24.dp))
-            Note("No usage recorded in this period. Android only keeps detailed history for a few days before ORA was installed.")
+            Note("No usage recorded in this period. Android only keeps detailed history for a few days before ARC was installed.")
             return@Column
         }
 

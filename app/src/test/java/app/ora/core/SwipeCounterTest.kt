@@ -57,4 +57,42 @@ class SwipeCounterTest {
         val c = SwipeCounter(setOf("ig"))
         assertEquals(1, c.feed(scroll(0, 3, list = "a"), scroll(1_000, 0, list = "b"), scroll(2_000, 1, list = "b")))
     }
+
+    // YouTube's Shorts list reports no index, only how far it moved.
+    private fun moved(at: Long, dy: Int, page: Int = 2400, list: String = "shorts") =
+        ScrollSignal("yt", at, list, index = -1, pageFraction = 1f, deltaY = dy, pageHeight = page)
+
+    @Test
+    fun `without an index, a full swipe's distance counts once`() {
+        val c = SwipeCounter(setOf("yt"))
+        // first event sets the baseline; then one swipe arrives as several scroll steps
+        assertEquals(1, c.feed(moved(0, 0), moved(1_000, 800), moved(1_050, 900), moved(1_100, 700)))
+    }
+
+    @Test
+    fun `a small drag that springs back is not a swipe`() {
+        val c = SwipeCounter(setOf("yt"))
+        assertEquals(0, c.feed(moved(0, 0), moved(1_000, 600), moved(1_200, -600)))
+    }
+
+    @Test
+    fun `without an index, going back and forward again is not a new video`() {
+        val c = SwipeCounter(setOf("yt"))
+        val swipes = c.feed(
+            moved(0, 0),
+            moved(1_000, 2_400), // next
+            moved(2_000, 2_400), // next
+            moved(3_000, -2_400), // back
+            moved(4_000, 2_400), // forward to one already seen
+            moved(5_000, 2_400), // a new one
+        )
+        assertEquals(3, swipes)
+    }
+
+    @Test
+    fun `with no index or distance, a new video filling the screen counts`() {
+        val c = SwipeCounter(setOf("yt"))
+        fun page(at: Long, id: Long) = ScrollSignal("yt", at, "shorts", -1, 1f, pageId = id)
+        assertEquals(2, c.feed(page(0, 1), page(1_000, 1), page(2_000, 2), page(2_100, 2), page(3_000, 3)))
+    }
 }

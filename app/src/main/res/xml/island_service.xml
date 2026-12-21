@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No event types and no window content: this service can draw the island and nothing else. -->
+<!-- One event type (a window came to the front) and no window content: this service can draw the island
+     and learn which app is in front, by package name only. It cannot read the screen. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/island_service_description"
     android:isAccessibilityTool="false"
-    android:notificationTimeout="100" />
+    android:notificationTimeout="50" />

@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import app.ora.ui.guide.GuideScreen
+import app.ora.ui.guide.SetupBanner
+import app.ora.ui.limits.LimitsScreen
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +59,7 @@ import app.ora.ui.today.TodayViewModel
 private val tabs = listOf("today" to "Today", "analytics" to "Analytics", "growth" to "Growth", "profile" to "Profile")
 
 @Composable
-fun MainScreen(graph: AppGraph) {
+fun MainScreen(graph: AppGraph, open: String? = null, onOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -66,12 +70,25 @@ fun MainScreen(graph: AppGraph) {
         restoreState = true
     }
 
+    LaunchedEffect(open) {
+        if (open != null) {
+            nav.navigate(open) { launchSingleTop = true }
+            onOpened()
+        }
+    }
+
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Box(Modifier.weight(1f)) {
             NavHost(nav, startDestination = "today") {
                 composable("today") {
                     val vm = viewModel { TodayViewModel(graph) }
-                    TodayScreen(vm, onOpenApp = { nav.navigate("app/$it/DAY/0") }, onOpenGrowth = { go("growth") })
+                    TodayScreen(
+                        vm,
+                        onOpenApp = { nav.navigate("app/$it/DAY/0") },
+                        onOpenGrowth = { go("growth") },
+                        onOpenLimits = { nav.navigate("limits") { launchSingleTop = true } },
+                        banner = { SetupBanner(graph) { nav.navigate("guide") { launchSingleTop = true } } },
+                    )
                 }
                 composable("analytics") {
                     val vm = viewModel { AnalyticsViewModel(graph) }
@@ -81,7 +98,15 @@ fun MainScreen(graph: AppGraph) {
                     val vm = viewModel { GrowthViewModel(graph) }
                     GrowthScreen(vm)
                 }
-                composable("profile") { ProfileScreen(graph) }
+                composable("profile") {
+                    ProfileScreen(
+                        graph,
+                        onOpenLimits = { nav.navigate("limits") { launchSingleTop = true } },
+                        onOpenGuide = { nav.navigate("guide") { launchSingleTop = true } },
+                    )
+                }
+                composable("limits") { LimitsScreen(graph, onBack = { nav.popBackStack() }, onOpenGuide = { nav.navigate("guide") { launchSingleTop = true } }) }
+                composable("guide") { GuideScreen(graph, onBack = { nav.popBackStack() }) }
                 composable(
                     "app/{pkg}/{kind}/{offset}",
                     arguments = listOf(

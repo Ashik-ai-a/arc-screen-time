@@ -1,14 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 108dp adaptive canvas; the mark sits inside the 66dp safe zone. -->
+<!-- 108dp adaptive canvas; the mark sits inside the 66dp safe zone.
+     The ARC mark: a faint ring, a lit arc from 12 o'clock, and the dot at its head (240° round),
+     with a soft halo and a thin paper gap so the dot reads as its own shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="@color/pine"
-        android:pathData="M54,32a22,22 0,1 0,22 22h-5.5A16.5,16.5 0,1 1,54 37.5z" />
+        android:strokeColor="@color/pine"
+        android:strokeAlpha="0.22"
+        android:strokeWidth="3.5"
+        android:pathData="M54,33a21,21 0,1 1,0 42a21,21 0,1 1,0 -42z" />
+    <path
+        android:strokeColor="@color/pine"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M54,33A21,21 0,1 1,35.81 64.5" />
     <path
         android:fillColor="@color/pine"
-        android:pathData="M59.5,32.7a22,22 0,0 1,15.8 15.8h-5.7a16.5,16.5 0,0 0,-10.1 -10.1z" />
+        android:fillAlpha="0.18"
+        android:pathData="M35.81,64.5m-11,0a11,11 0,1 0,22 0a11,11 0,1 0,-22 0z" />
+    <path
+        android:fillColor="@color/pine"
+        android:strokeColor="@color/paper"
+        android:strokeWidth="2.5"
+        android:pathData="M35.81,64.5m-7,0a7,7 0,1 0,14 0a7,7 0,1 0,-14 0z" />
 </vector>

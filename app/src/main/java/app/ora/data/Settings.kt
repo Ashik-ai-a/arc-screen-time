@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.ora.core.Category
 import app.ora.core.IslandStyle
+import app.ora.core.Liquid
 import app.ora.core.QuietHours
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,11 @@ import kotlinx.coroutines.flow.map
 import java.time.LocalTime
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Colour of the liquid that drips as an app nears its limit. */
+enum class LiquidTint(val label: String, val rgb: Int) {
+    INK("Ink", 0x0B0D10), MINT("Mint", 0x8CC2AE), AMBER("Amber", 0xE0A45C)
+}
 
 data class Settings(
     val onboarded: Boolean = false,
@@ -35,8 +41,31 @@ data class Settings(
     val timerStartedAt: Long? = null,
     val reclaimFor: String? = null,
     val islandOn: Boolean = false,
-    val islandStyle: IslandStyle = IslandStyle.TIME,
+    val islandStyle: IslandStyle = IslandStyle.PEEK,
+    val liquidOn: Boolean = false,
+    /** Daily limit in minutes, per app package. */
+    val limits: Map<String, Int> = emptyMap(),
+    /** Rupees for ten more minutes and for one more hour once a limit is spent. 0 = free. */
+    val priceTen: Int = 1,
+    val priceHour: Int = 6,
+    /** The UPI ID the money goes to, and the name shown in the UPI app. Chosen by the user; never ARC's. */
+    val payTo: String = "",
+    val payName: String = "",
+    val liquidTint: LiquidTint = LiquidTint.INK,
+    /** How dark the wall is: 0 soft, 1 medium, 2 deep. */
+    val wallDepth: Int = 1,
 ) {
+    val canPay: Boolean get() = app.ora.core.Liquid.looksLikeUpiId(payTo)
+
+    /** Daily limits are on and at least one app has one. */
+    val limitsActive: Boolean get() = liquidOn && limits.isNotEmpty()
+
+    /**
+     * Whether ARC's tracking service should run: for the live notification, the floating island or the limits.
+     * Each of them needs it, so switching one off must not stop the others.
+     */
+    val runs: Boolean get() = !paused && (indicatorOn || islandOn || limitsActive)
+
     val quietHours: QuietHours? get() = if (quietOn) QuietHours(quietFrom, quietTo) else null
 }
 
@@ -61,6 +90,14 @@ class SettingsStore(private val context: Context) {
         val reclaimFor = stringPreferencesKey("reclaim_for")
         val islandOn = booleanPreferencesKey("island_on")
         val islandStyle = stringPreferencesKey("island_style")
+        val liquidOn = booleanPreferencesKey("liquid_on")
+        val limits = stringSetPreferencesKey("limits")
+        val priceTen = intPreferencesKey("price_ten")
+        val priceHour = intPreferencesKey("price_hour")
+        val payTo = stringPreferencesKey("pay_to")
+        val payName = stringPreferencesKey("pay_name")
+        val liquidTint = stringPreferencesKey("liquid_tint")
+        val wallDepth = intPreferencesKey("wall_depth")
     }
 
     val settings: Flow<Settings> = context.store.data.map(::read)
@@ -86,6 +123,14 @@ class SettingsStore(private val context: Context) {
             reclaimFor = p[K.reclaimFor],
             islandOn = p[K.islandOn] ?: d.islandOn,
             islandStyle = p[K.islandStyle]?.let { runCatching { IslandStyle.valueOf(it) }.getOrNull() } ?: d.islandStyle,
+            liquidOn = p[K.liquidOn] ?: d.liquidOn,
+            limits = p[K.limits]?.let(Liquid::parseLimits) ?: d.limits,
+            priceTen = p[K.priceTen] ?: d.priceTen,
+            priceHour = p[K.priceHour] ?: d.priceHour,
+            payTo = p[K.payTo] ?: d.payTo,
+            payName = p[K.payName] ?: d.payName,
+            liquidTint = p[K.liquidTint]?.let { runCatching { LiquidTint.valueOf(it) }.getOrNull() } ?: d.liquidTint,
+            wallDepth = (p[K.wallDepth] ?: d.wallDepth).coerceIn(0, 2),
         )
     }
 
@@ -105,6 +150,14 @@ class SettingsStore(private val context: Context) {
             p[K.theme] = s.theme.name
             p[K.islandOn] = s.islandOn
             p[K.islandStyle] = s.islandStyle.name
+            p[K.liquidOn] = s.liquidOn
+            p[K.limits] = Liquid.formatLimits(s.limits)
+            p[K.priceTen] = s.priceTen
+            p[K.priceHour] = s.priceHour
+            p[K.payTo] = s.payTo
+            p[K.payName] = s.payName
+            p[K.liquidTint] = s.liquidTint.name
+            p[K.wallDepth] = s.wallDepth
             if (s.reclaimFor != null) p[K.reclaimFor] = s.reclaimFor else p.remove(K.reclaimFor)
             if (s.timerGoalId != null && s.timerStartedAt != null) {
                 p[K.timerGoal] = s.timerGoalId

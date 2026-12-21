@@ -2,6 +2,7 @@ package app.ora.ui.island
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -24,7 +25,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -37,20 +41,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import app.ora.core.ArcMark
 import app.ora.core.Box
 import app.ora.core.CutoutKind
 import app.ora.core.IslandGeometry
 import app.ora.core.IslandStyle
 import app.ora.tracking.IslandService
+import app.ora.tracking.topCameraHole
+import app.ora.ui.ArcPainter
 import app.ora.ui.Note
 import app.ora.ui.QuietButton
 import app.ora.ui.theme.Ora
 import app.ora.ui.theme.Type
 import kotlinx.coroutines.delay
 
+/** The island's styles, in the order they're offered. */
+val ISLAND_STYLES = listOf("Peek" to IslandStyle.PEEK, "Time" to IslandStyle.TIME, "Time + reels" to IslandStyle.TIME_AND_COUNT, "Arc only" to IslandStyle.DOT)
+
+/** What each style does, in a line. */
+fun describeStyle(style: IslandStyle): String = when (style) {
+    IslandStyle.PEEK -> "Shows the app and its time for a few seconds when you switch apps and every 15 minutes, then shrinks to a ring round the camera, so the icons beside it stay visible."
+    IslandStyle.TIME -> "Always shows the app and its time. Covers any status-bar icons right next to the camera."
+    IslandStyle.TIME_AND_COUNT -> "The app, its time, and how many reels or shorts you've swiped. Covers any icons right next to the camera."
+    IslandStyle.DOT -> "Just a ring round the camera with the minute dot. Tap it for the details."
+}
+
 /** What the top of this phone looks like, as far as the island is concerned. */
 data class PhoneTop(val cutout: Box?, val screenW: Int, val statusBarH: Int, val density: Float) {
     val kind: CutoutKind get() = IslandGeometry.kind(cutout, screenW)
+
+    /** False on a wide notch: no island there, the notification instead. */
+    val fits: Boolean get() = IslandGeometry.fits(cutout)
 }
 
 @Composable
@@ -59,11 +80,17 @@ fun rememberPhoneTop(): PhoneTop {
     val dm = LocalContext.current.resources.displayMetrics
     fun read(): PhoneTop {
         val insets = ViewCompat.getRootWindowInsets(view)
-        val rect = insets?.displayCutout?.boundingRects
-            ?.filter { it.top <= 2 && it.height() < dm.heightPixels / 4 }
-            ?.minByOrNull { it.width() * it.height() }
-        val status = insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top?.takeIf { it > 0 } ?: (24 * dm.density).toInt()
-        return PhoneTop(rect?.let { Box(it.left, it.top, it.right, it.bottom) }, dm.widthPixels, status, dm.density)
+        // Same reading as the real island, so the preview matches what the phone will draw.
+        val hole = if (Build.VERSION.SDK_INT >= 30) {
+            topCameraHole(view.rootWindowInsets?.displayCutout)
+        } else {
+            insets?.displayCutout?.boundingRects
+                ?.filter { it.top <= 2 && it.height() < dm.heightPixels / 4 }
+                ?.minByOrNull { it.width() * it.height() }
+                ?.let { IslandGeometry.hole(Box(it.left, it.top, it.right, it.bottom)) }
+        }
+        val status = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars())?.top?.takeIf { it > 0 } ?: (24 * dm.density).toInt()
+        return PhoneTop(hole, dm.widthPixels, status, dm.density)
     }
 
     var top by remember { mutableStateOf(read()) }
@@ -75,10 +102,13 @@ fun rememberPhoneTop(): PhoneTop {
     return top
 }
 
+const val NO_ISLAND = "Your phone has a notch, so a pill round it would only look like a bigger notch. " +
+    "ARC shows the same thing in its notification instead: the app you're in, its time today and what's left of its limit."
+
 /** What to tell the user about *their* phone. */
-fun describePhone(top: PhoneTop): String = when (top.kind) {
+fun describePhone(top: PhoneTop): String = if (!top.fits) NO_ISLAND else when (top.kind) {
     CutoutKind.CENTRED -> "Your front camera sits at the top centre, so the island wraps around it."
-    CutoutKind.CORNER -> "Your front camera is off to one side. The island becomes a tiny dot beside it, so it never covers your status icons."
+    CutoutKind.CORNER -> "Your front camera is off to one side. The island becomes a small circle round the camera, so it never covers your clock or status icons."
     CutoutKind.NONE -> "Your phone has no camera cutout, so the island floats as a small pill at the top centre."
 }
 
@@ -87,10 +117,11 @@ fun describePhone(top: PhoneTop): String = when (top.kind) {
 fun IslandPreview(top: PhoneTop, style: IslandStyle, modifier: Modifier = Modifier) {
     val c = Ora.colors
     val measurer = rememberTextMeasurer()
-    val label = if (style == IslandStyle.TIME_AND_COUNT) "12m  18" else "12m"
-    val textStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFFF4F1EA))
+    val label = if (style == IslandStyle.TIME_AND_COUNT) "1h12  18" else "1h12"
+    val textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFFF4F1EA))
     val textW = remember(label, style) { measurer.measure(label, textStyle).size.width }
     val layout = IslandGeometry.collapsed(top.cutout, top.screenW, top.statusBarH, top.density, style, textW)
+    val mark = remember { ArcPainter() }
 
     Canvas(
         modifier
@@ -100,7 +131,7 @@ fun IslandPreview(top: PhoneTop, style: IslandStyle, modifier: Modifier = Modifi
     ) {
         val f = size.width / top.screenW
         // The label is measured at real size for the geometry, so draw it at real size × the preview scale.
-        val scaled = textStyle.copy(fontSize = (11.sp.toPx() * f).toSp())
+        val scaled = textStyle.copy(fontSize = (12.sp.toPx() * f).toSp())
         fun rr(b: Box, color: Color, radius: Float) = drawRoundRect(
             color, Offset(b.left * f, b.top * f), Size(b.width * f, b.height * f), CornerRadius(radius * f, radius * f),
         )
@@ -118,27 +149,32 @@ fun IslandPreview(top: PhoneTop, style: IslandStyle, modifier: Modifier = Modifi
 
         val box = layout.box
         rr(box, Color.Black, box.height / 2f)
+        drawRoundRect(
+            Color(0xFF2E2E30), Offset(box.left * f, box.top * f), Size(box.width * f, box.height * f),
+            CornerRadius(box.height * f / 2f, box.height * f / 2f), style = Stroke(IslandGeometry.border(layout, top.density) * f),
+        )
         val midY = box.centerY * f
-        val dotR = 2.6f * top.density * f
-        val dotColor = Color(0xFF8CC2AE)
-        val cut = top.cutout
-        if (cut != null) {
-            val dotX = when {
-                layout.showText -> (box.left + cut.left) / 2f
-                IslandGeometry.dotSide(cut, top.screenW, false) == IslandGeometry.DotSide.RIGHT -> cut.right + 4 * top.density
-                else -> cut.left - 4 * top.density
-            }.coerceIn(box.left + 2.6f * top.density, box.right - 2.6f * top.density) * f
-            drawCircle(dotColor, dotR, Offset(dotX, midY))
-            if (layout.showText) {
-                val measured = measurer.measure(label, scaled)
-                drawText(measurer, label, Offset((cut.right + 4 * top.density) * f, midY - measured.size.height / 2f), scaled)
+        val d = top.density * f
+        val gap = -0.75f * d // the dot rides the border
+        val green = 0xFF8CC2AE.toInt()
+        drawIntoCanvas {
+            // 1h 12m today: the dot has gone round once and is 72° into the second lap, outside the pill.
+            mark.drawOrbit(
+                it.nativeCanvas, box.left * f - gap, box.top * f - gap, box.right * f + gap, box.bottom * f + gap,
+                stroke = 1.8f * d, dotRadius = 2.6f * d, sweep = ArcMark.sweep(72 * 60_000L), laps = 1, color = green,
+                drawTrack = false,
+            )
+            if (!layout.ring) {
+                val ir = IslandGeometry.iconRadius(layout, top.cutout, top.density) * f
+                mark.draw(
+                    it.nativeCanvas, IslandGeometry.markX(layout, top.cutout, top.screenW, top.density) * f, midY,
+                    radius = ir * 0.62f, stroke = 1.6f * d, dotRadius = 2f * d, sweep = 240f, laps = 0, color = green,
+                )
             }
-        } else {
-            drawCircle(dotColor, dotR, Offset((box.left + 10 * top.density) * f, midY))
-            if (layout.showText) {
-                val measured = measurer.measure(label, scaled)
-                drawText(measurer, label, Offset((box.left + 18 * top.density) * f, midY - measured.size.height / 2f), scaled)
-            }
+        }
+        if (layout.showText) {
+            val measured = measurer.measure(label, scaled)
+            drawText(measurer, label, Offset(IslandGeometry.textX(layout, top.cutout, top.density, textW.toFloat()) * f, midY - measured.size.height / 2f), scaled)
         }
     }
 }
@@ -172,8 +208,8 @@ fun IslandSetupDialog(
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Option(
                     title = "Tappable (recommended)",
-                    body = "Tap the island to open ORA; long-press to hide it for 30 minutes. Uses an Android accessibility switch named “ORA island”. " +
-                        "It only draws the pill — it cannot read your screen or see other apps. " +
+                    body = "Tap or hold the island to open its card; swipe it to switch between your last two apps. Uses an Android accessibility switch named “ARC island”. " +
+                        "It draws the island and is told which app is in front (the name only) so the island switches at once — it cannot read your screen or see inside other apps. " +
                         "Android will then show a standard “full control” warning; it shows the same one for every accessibility service.",
                     onClick = onTappable,
                 )
@@ -183,7 +219,7 @@ fun IslandSetupDialog(
                         "Uses “Display over other apps”.",
                     onClick = onDisplayOnly,
                 )
-                Note("Installed from a file and the switch is greyed out? Open ORA's app info, tap ⋮ and choose “Allow restricted settings”.")
+                Note("Installed from a file and the switch is greyed out? Open ARC's app info, tap ⋮ and choose “Allow restricted settings”.")
                 QuietButton("Open app info", onAppInfo, color = Ora.colors.accent)
             }
         },

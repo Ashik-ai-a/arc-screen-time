@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ORA</string>
-    <string name="island_service_label">ORA island</string>
-    <string name="island_service_description">Lets ORA draw a tiny pill around your front camera, above the status bar, so you can tap it to open ORA. It only draws that pill. It cannot read your screen, see other apps, or watch what you do.</string>
-    <string name="swipe_service_label">ORA short-video counter (experimental)</string>
-    <string name="swipe_service_description">Counts how many reels or shorts you swipe through in Instagram, YouTube, TikTok, Facebook, Snapchat, Moj and Josh. ORA only looks at when a full-screen video list moves to the next item. It does not read text, messages, captions, what you type, or anything in other apps. Counts stay on your phone.</string>
+    <string name="app_name">ARC</string>
+    <string name="island_service_label">ARC island</string>
+    <string name="island_service_description">Lets ARC draw its island around your front camera, above the status bar, so you can tap and swipe it. It is told which app is in front (the app\'s name only) so the island can switch at once. It cannot read your screen, see what you type, or see anything inside other apps.</string>
+    <string name="others_service_label">ARC · make room for other islands</string>
+    <string name="widget_label">ARC · today</string>
+    <string name="widget_description">Today\'s screen time under the ARC mark, and the app that took most of it.</string>
+    <string name="swipe_service_label">ARC short-video counter (experimental)</string>
+    <string name="swipe_service_description">Counts how many reels or shorts you swipe through in Instagram, YouTube, TikTok, Facebook, Snapchat, Moj and Josh. ARC only looks at when a full-screen video list moves to the next item. It does not read text, messages, captions, what you type, or anything in other apps. Counts stay on your phone.</string>
 </resources>

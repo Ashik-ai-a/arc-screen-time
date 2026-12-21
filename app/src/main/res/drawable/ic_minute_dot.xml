@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The minute dot that rides the Live Update's progress bar: one step a minute, one bar an hour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF8CC2AE"
+        android:fillAlpha="0.3"
+        android:pathData="M12,12m-11,0a11,11 0,1 0,22 0a11,11 0,1 0,-22 0z" />
+    <path
+        android:fillColor="#FF8CC2AE"
+        android:pathData="M12,12m-6,0a6,6 0,1 0,12 0a6,6 0,1 0,-12 0z" />
+</vector>

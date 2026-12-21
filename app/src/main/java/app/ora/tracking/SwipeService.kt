@@ -2,6 +2,7 @@ package app.ora.tracking
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import android.os.Build
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import app.ora.BuildConfig
@@ -35,11 +36,19 @@ class SwipeService : AccessibilityService() {
         val src = e.source ?: return
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
 
+        // The tallest visible item, and which item fills most of the screen. Geometry and identity only.
         var tallest = 0
+        var mostShown = 0
+        var page: Long? = null
         for (i in 0 until src.childCount) {
             val child = src.getChild(i) ?: continue
             child.getBoundsInScreen(rect)
             tallest = maxOf(tallest, rect.height())
+            val shown = rect.height().coerceAtMost(screenH)
+            if (shown > mostShown && shown >= screenH * 7 / 10) {
+                mostShown = shown
+                page = child.hashCode().toLong()
+            }
         }
         val signal = ScrollSignal(
             packageName = pkg,
@@ -47,10 +56,14 @@ class SwipeService : AccessibilityService() {
             listKey = "${e.windowId}/${src.viewIdResourceName ?: e.className}",
             index = e.fromIndex,
             pageFraction = tallest.toFloat() / screenH,
+            // Android 9+ says how far a list moved; YouTube's Shorts list gives this but no index.
+            deltaY = if (Build.VERSION.SDK_INT >= 28) e.scrollDeltaY else 0,
+            pageHeight = tallest,
+            pageId = page,
         )
         val counted = counter.onScroll(signal)
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "pkg=$pkg list=${signal.listKey} from=${e.fromIndex} to=${e.toIndex} count=${e.itemCount} page=${"%.2f".format(signal.pageFraction)} counted=$counted")
+            Log.d(TAG, "pkg=$pkg list=${signal.listKey} from=${e.fromIndex} to=${e.toIndex} count=${e.itemCount} page=${"%.2f".format(signal.pageFraction)} dy=${signal.deltaY} id=${signal.pageId} counted=$counted")
         }
         if (counted) {
             val graph = (application as OraApp).graph

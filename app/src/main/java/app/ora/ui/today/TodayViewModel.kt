@@ -37,7 +37,11 @@ class TodayViewModel(private val g: AppGraph) : ViewModel() {
         val goals: List<GoalRow> = emptyList(),
         val longest: Session? = null,
         val shortVideos: Int? = null,
+        val limits: List<LimitRow> = emptyList(),
     )
+
+    /** One app with a daily limit, as it stands today. */
+    data class LimitRow(val pkg: String, val label: String, val usedMs: Long, val limitMs: Long, val extraMin: Int, val rupees: Int)
 
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
@@ -94,9 +98,27 @@ class TodayViewModel(private val g: AppGraph) : ViewModel() {
             ),
         )
 
+        // Each limit against today's use, with any extra time taken.
+        val limits = if (settings.limitsActive) {
+            val unlocks = g.db.unlocks().from(day.start).groupBy { it.packageName }
+            settings.limits.map { (pkg, min) ->
+                val taken = unlocks[pkg].orEmpty()
+                LimitRow(
+                    pkg, g.apps.label(pkg),
+                    usedMs = report.apps.firstOrNull { it.pkg == pkg }?.stats?.totalMs ?: 0L,
+                    limitMs = min * 60_000L,
+                    extraMin = taken.sumOf { it.minutes },
+                    rupees = taken.sumOf { it.rupees },
+                )
+            }.sortedByDescending { it.usedMs.toFloat() / it.limitMs }
+        } else {
+            emptyList()
+        }
+
         _state.update {
             it.copy(
                 loading = false,
+                limits = limits,
                 access = true,
                 paused = false,
                 now = now,

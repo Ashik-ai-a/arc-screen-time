@@ -1,9 +1,17 @@
+﻿import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+}
+
+// Release signing comes from local.properties (never committed): ora.release.store, .alias, .password.
+// Without them a release build is simply left unsigned.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
 
 android {
@@ -14,8 +22,19 @@ android {
         applicationId = "app.ora"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 8
+        versionName = "0.4.1"
+    }
+
+    signingConfigs {
+        localProps.getProperty("ora.release.store")?.let { store ->
+            create("release") {
+                storeFile = file(store)
+                storePassword = localProps.getProperty("ora.release.password")
+                keyAlias = localProps.getProperty("ora.release.alias")
+                keyPassword = localProps.getProperty("ora.release.password")
+            }
+        }
     }
 
     buildTypes {
@@ -23,6 +42,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

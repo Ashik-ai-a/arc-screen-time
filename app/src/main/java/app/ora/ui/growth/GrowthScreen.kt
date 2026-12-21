@@ -114,7 +114,7 @@ fun GrowthScreen(vm: GrowthViewModel) {
                         value = Durations.short(l.durationMs),
                     )
                 }
-                Note("Logged time is what you tell ORA. It isn't checked against app usage.", Modifier.padding(top = 6.dp))
+                Note("Logged time is what you tell ARC. It isn't checked against app usage.", Modifier.padding(top = 6.dp))
             }
         }
 
@@ -186,7 +186,7 @@ private fun RunningTimer(goal: Goal, startedAt: Long, onStop: () -> Unit, onDisc
             PrimaryButton("Stop and save", onStop, Modifier.weight(1f))
             QuietButton("Discard", onDiscard, color = Ora.colors.muted)
         }
-        Note("Keeps running if you leave ORA. Sessions under a minute aren't saved.", Modifier.padding(top = 6.dp))
+        Note("Keeps running if you leave ARC. Sessions under a minute aren't saved.", Modifier.padding(top = 6.dp))
     }
 }
 
@@ -198,7 +198,7 @@ private fun ReclaimSection(state: GrowthViewModel.ReclaimState, choice: String?,
             GrowthViewModel.ReclaimState.Loading -> Note("Working it out…")
             GrowthViewModel.ReclaimState.NoAccess -> Note("Needs usage access to compare your weeks.")
             is GrowthViewModel.ReclaimState.NotEnoughData -> Note(
-                "This compares your last seven days with the seven before. It needs about two weeks of history — ORA has ${state.days} complete ${if (state.days == 1) "day" else "days"} so far.",
+                "This compares your last seven days with the seven before. It needs about two weeks of history — ARC has ${state.days} complete ${if (state.days == 1) "day" else "days"} so far.",
             )
             is GrowthViewModel.ReclaimState.Ready -> {
                 if (state.result.dailyMs < 60_000) {
